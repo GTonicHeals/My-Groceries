@@ -1,0 +1,44 @@
+/* App-wide colours and base styles. The account pages (server/.../wwwroot/account.css) use the same colours. */
+:root {
+  --bg: #f5f7f2;
+  --surface: #ffffff;
+  --text: #1c2419;
+  --muted: #5d6b58;
+  --border: #d9e0d3;
+  --primary: #2f7d32;
+  --primary-text: #ffffff;
+  --danger: #c62828;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121611;
+    --surface: #1b2119;
+    --text: #e5ebe2;
+    --muted: #9aa894;
+    --border: #2e382b;
+    --primary: #7cc47f;
+    --primary-text: #0f1a0f;
+    --danger: #ff8a80;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  background: var(--bg);
+  color: var(--text);
+  -webkit-text-size-adjust: 100%;
+}
+
+a {
+  color: var(--primary);
+}

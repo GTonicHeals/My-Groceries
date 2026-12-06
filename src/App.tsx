@@ -1,0 +1,23 @@
+import { Link, Route, Routes } from "react-router";
+import { HomePage } from "./features/home/HomePage";
+import { AppShell } from "./shell/AppShell";
+
+/** Every screen's route. Feature screens live in src/features/<area>. */
+export default function App() {
+  return (
+    <AppShell>
+      <Routes>
+        <Route path="/" element={<HomePage />} />
+        <Route
+          path="*"
+          element={
+            <section>
+              <h1>Page not found</h1>
+              <Link to="/">Back to home</Link>
+            </section>
+          }
+        />
+      </Routes>
+    </AppShell>
+  );
+}
