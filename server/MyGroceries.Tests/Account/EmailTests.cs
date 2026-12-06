@@ -149,6 +149,37 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
     }
 
     [Fact]
+    public async Task Resetting_by_email_unlocks_a_locked_out_account()
+    {
+        var email = ApiTestHost.NewEmail();
+        await Host.CreateAccountAsync(email);
+        for (var i = 0; i < 5; i++)
+            await AccountForms.SignInAsync(Host.CreateClient(), email, "Wr0ng!Passw0rd");
+        AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email)).Should().Be("/Account/Lockout");
+        await ForgotPasswordAsync(Host.CreateClient(), email);
+
+        await ResetPasswordAsync(Host.CreateClient(), await Host.Mail.LatestLinkAsync(email, EmailKind.PasswordReset), email);
+
+        AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email, NewPassword)).Should().Be("/");
+    }
+
+    [Fact]
+    public async Task Resetting_by_email_clears_earlier_failed_password_attempts()
+    {
+        var email = ApiTestHost.NewEmail();
+        await Host.CreateAccountAsync(email);
+        for (var i = 0; i < 4; i++)
+            await AccountForms.SignInAsync(Host.CreateClient(), email, "Wr0ng!Passw0rd");
+        await ForgotPasswordAsync(Host.CreateClient(), email);
+
+        await ResetPasswordAsync(Host.CreateClient(), await Host.Mail.LatestLinkAsync(email, EmailKind.PasswordReset), email);
+        var oneMoreWrong = await AccountForms.SignInAsync(Host.CreateClient(), email, "Wr0ng!Passw0rd");
+
+        oneMoreWrong.StatusCode.Should().Be(HttpStatusCode.OK, "a fifth wrong password in a row would lock the account");
+        AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email, NewPassword)).Should().Be("/");
+    }
+
+    [Fact]
     public async Task Forgot_password_for_an_unknown_email_gives_the_same_reply_and_sends_nothing()
     {
         var known = ApiTestHost.NewEmail();
