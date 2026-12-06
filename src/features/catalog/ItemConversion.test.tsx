@@ -121,6 +121,25 @@ describe("Items sold differently from their Product", () => {
     expect(api.requests.at(-1)?.body).toEqual({ name: "Bunch of 6", brand: null, soldAs: "Weight", packageSize: 0.7, conversion: null, barcode: null });
   });
 
+  it("clears the conversion when Sold by changes, so the old one is never sent for the new Measure", async () => {
+    const api = catalogApi([bananas()]);
+    api.products[0].items[0].conversion = 1.5;
+    server.use(...api.handlers);
+    renderWithProviders(<App />, { route: "/products/1?edit=11" });
+    const form = await screen.findByRole("form", { name: "Edit item" });
+    expect(within(form).getByLabelText("1 each ≈")).toHaveValue(1.5);
+    expect(within(form).getByLabelText("Conversion unit")).toHaveValue("kg");
+
+    await userEvent.selectOptions(within(form).getByLabelText("Sold by"), "Volume");
+
+    expect(within(form).getByLabelText("1 L ≈")).toHaveValue(null);
+    expect(within(form).getByLabelText("Conversion unit")).toHaveValue("g");
+    await userEvent.type(within(form).getByLabelText("Package size"), "1");
+    await userEvent.click(within(form).getByRole("button", { name: "Save" }));
+    await screen.findByRole("button", { name: "Edit Bunch of 6" });
+    expect(api.requests.at(-1)?.body).toMatchObject({ soldAs: "Volume", conversion: null });
+  });
+
   it("refuses a conversion of zero", async () => {
     server.use(...catalogApi([bananas()]).handlers);
     renderWithProviders(<App />, { route: "/products/1?edit=11" });

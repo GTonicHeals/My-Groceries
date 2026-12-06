@@ -47,9 +47,12 @@ export function ItemForm({ measure, item, initial, onSave, onCancel }: ItemFormP
   const [saving, setSaving] = useState(false);
   const soldDifferently = soldAs !== measure;
 
+  // A conversion says how much of the Product one sold-as unit is: it means nothing for another Measure.
   const changeSoldAs = (next: Measure) => {
     setSoldAs(next);
     setUnit(entryUnits(next)[0]);
+    setConversion("");
+    setConversionUnit(entryUnits(measure)[0]);
   };
 
   const submit = async (e: FormEvent) => {
