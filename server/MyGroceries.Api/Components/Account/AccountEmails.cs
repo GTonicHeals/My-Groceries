@@ -20,18 +20,22 @@ internal sealed class AccountEmails(UserManager<AppUser> users, IEmailSender<App
     /// <summary>
     /// Sends the email if it applies: a confirmation only to an account whose email is unconfirmed, a reset link only
     /// to a confirmed one (the one address proven to belong to the account). An unknown email gets nothing.
+    /// Returns whether an email was sent.
     /// </summary>
-    public async Task SendAsync(AccountEmailRequest request)
+    public async Task<bool> SendAsync(AccountEmailRequest request)
     {
         var user = await users.FindByEmailAsync(request.Email);
         if (user is null)
-            return;
+            return false;
         var confirmed = await users.IsEmailConfirmedAsync(user);
 
         if (request.Kind == AccountEmailKind.Confirmation && !confirmed)
             await SendConfirmationAsync(user);
         else if (request.Kind == AccountEmailKind.PasswordReset && confirmed)
             await SendPasswordResetAsync(user);
+        else
+            return false;
+        return true;
     }
 
     /// <summary>The token a link carried, or null when the link was mangled.</summary>

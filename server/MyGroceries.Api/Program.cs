@@ -185,6 +185,8 @@ builder.Services.AddScoped<AccountEmails>();
 // Account emails go out in the background, so a page's reply never depends on the address or on the relay.
 builder.Services.AddSingleton<AccountEmailQueue>();
 builder.Services.AddHostedService<AccountEmailWorker>();
+// And a client may post the pages that mail someone only a few times per window.
+builder.Services.AddAccountRateLimit(builder.Configuration);
 
 builder.Services.AddIdentityCore<AppUser>(options =>
     {
@@ -250,6 +252,9 @@ app.UseForwardedHeaders();
 
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
+
+// After the forwarded headers, so each client is limited by its own IP rather than the proxy's.
+app.UseRateLimiter();
 
 app.UseStaticFiles(new StaticFileOptions
 {

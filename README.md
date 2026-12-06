@@ -118,6 +118,10 @@ Email is optional. Configure it with the `Email__Smtp__*` settings (same shape a
 page can send it again), and **Forgot your password?** on the sign-in page emails a reset link. Mail only ever
 carries a link, never a password.
 
+So that a public instance can't be used to flood someone's inbox, an address gets at most one email of each kind
+every 5 minutes, and one client (by IP, as the proxy forwards it) may submit sign-up, Forgot password and Resend
+confirmation 5 times in all per 10 minutes (`AccountRateLimit__PermitLimit`, `AccountRateLimit__Window`).
+
 **Without SMTP**, accounts need no confirmation and there is no reset by email. Accounts created without SMTP stay
 usable if you turn it on later. To reset a forgotten password, run on the server:
 

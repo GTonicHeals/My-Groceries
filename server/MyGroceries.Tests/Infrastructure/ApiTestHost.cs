@@ -69,6 +69,9 @@ public sealed class ApiTestHost : IDisposable
             b.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={dbPath}");
             // Receipt reading is on (the fake reader answers); a test turns it off with Ollama:Url = "".
             b.UseSetting("Ollama:Url", "http://ollama.test:11434");
+            // Every test client is one client to the account rate limit (no forwarded IP): lift it, unless a test
+            // sets AccountRateLimit:PermitLimit to try it.
+            b.UseSetting("AccountRateLimit:PermitLimit", "100000");
             foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
                 b.UseSetting(key, value);
             b.ConfigureTestServices(services =>

@@ -92,6 +92,9 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         var email = ApiTestHost.NewEmail();
         await AccountForms.RegisterAsync(Host.CreateClient(), email);
 
+        await Host.Mail.SentToAsync(email);
+        Host.Clock.Advance(MailCooldown);
+
         var resend = await ResendConfirmationAsync(Host.CreateClient(), email);
 
         (await resend.Content.ReadAsStringAsync()).Should().Contain(ResendReply);
@@ -221,6 +224,60 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), bob)).Should().Be("/");
     }
 
+    // --- At most one mail of a kind per address every five minutes ------------------------------------
+
+    private static readonly TimeSpan MailCooldown = TimeSpan.FromMinutes(5);
+
+    [Fact]
+    public async Task Asking_for_a_reset_again_within_five_minutes_sends_no_second_mail_and_replies_the_same()
+    {
+        using var host = new ApiTestHost(ApiTestHost.SmtpSettings);
+        var email = ApiTestHost.NewEmail();
+        await host.CreateAccountAsync(email);
+        await ForgotPasswordAsync(host.CreateClient(), email);
+        (await host.Mail.SentToAsync(email)).Should().ContainSingle();
+        host.Clock.Advance(MailCooldown - TimeSpan.FromSeconds(1));
+
+        var again = await ForgotPasswordAsync(host.CreateClient(), email.ToUpperInvariant());
+
+        again.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await again.Content.ReadAsStringAsync()).Should().Contain(ForgotReply);
+        (await host.Mail.SentToAsync(email)).Should().ContainSingle("the same address was mailed under five minutes ago");
+        host.Clock.Advance(TimeSpan.FromSeconds(1));
+        await ForgotPasswordAsync(host.CreateClient(), email);
+        (await host.Mail.SentToAsync(email)).Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task Resending_the_confirmation_right_after_registering_sends_no_second_mail()
+    {
+        using var host = new ApiTestHost(ApiTestHost.SmtpSettings);
+        var email = ApiTestHost.NewEmail();
+        var other = ApiTestHost.NewEmail();
+        await AccountForms.RegisterAsync(host.CreateClient(), email);
+        await AccountForms.RegisterAsync(host.CreateClient(), other);
+
+        var resend = await ResendConfirmationAsync(host.CreateClient(), email);
+
+        (await resend.Content.ReadAsStringAsync()).Should().Contain(ResendReply);
+        (await host.Mail.SentToAsync(email)).Should().ContainSingle();
+        (await host.Mail.SentToAsync(other)).Should().ContainSingle("another address has its own five minutes");
+    }
+
+    [Fact]
+    public async Task A_reset_mail_and_a_confirmation_mail_to_one_address_each_have_their_own_five_minutes()
+    {
+        using var host = new ApiTestHost(ApiTestHost.SmtpSettings);
+        var email = ApiTestHost.NewEmail();
+        await AccountForms.RegisterAsync(host.CreateClient(), email);
+        await host.Mail.SentToAsync(email);
+        await host.SetEmailConfirmedAsync(email, true);
+
+        await ForgotPasswordAsync(host.CreateClient(), email);
+
+        (await host.Mail.SentToAsync(email)).Select(m => m.Kind).Should().Equal(EmailKind.Confirmation, EmailKind.PasswordReset);
+    }
+
     // --- Links point at the configured public URL ------------------------------------------------------
 
     [Fact]
@@ -233,6 +290,8 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         forged.DefaultRequestHeaders.Host = "attacker.example";
 
         await AccountForms.RegisterAsync(forged, registered);
+        await Host.Mail.SentToAsync(registered);
+        Host.Clock.Advance(MailCooldown);
         await ForgotPasswordAsync(forged, existing);
         await ResendConfirmationAsync(forged, registered);
 
