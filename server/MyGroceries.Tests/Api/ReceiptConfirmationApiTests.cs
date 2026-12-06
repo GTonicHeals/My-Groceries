@@ -236,10 +236,30 @@ public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IC
     }
 
     [Fact]
-    public async Task Rebates_are_subtracted_when_neither_reading_matches_the_subtotal_or_there_is_none()
+    public async Task Rebates_are_subtracted_when_there_is_no_subtotal()
     {
-        (await ProposedPricesAsync(WithLines(20.00m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(4.49m, 3.00m);
         (await ProposedPricesAsync(WithLines(null, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(4.49m, 3.00m);
+    }
+
+    [Fact]
+    public async Task When_neither_reading_matches_the_subtotal_the_rebates_follow_the_reading_nearer_to_it()
+    {
+        // Prices alone 8.49, less the rebate 7.49: against 20.00 the prices are nearer, so the rebate is taken as in them.
+        (await ProposedPricesAsync(WithLines(20.00m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(5.49m, 3.00m);
+        // Against 6.00 the prices less the rebate are nearer.
+        (await ProposedPricesAsync(WithLines(6.00m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(4.49m, 3.00m);
+    }
+
+    [Fact]
+    public async Task A_subtracted_style_receipt_with_a_dropped_line_still_proposes_price_minus_rebate()
+    {
+        // Regular prices then rebates, with a line the reader dropped: the subtotal 8.00 matches neither reading.
+        var parsed = WithLines(8.00m, Plain("SAUCE", 5.49m, 2.00m), Plain("PAIN", 3.00m), Plain("RIZ", 1.00m, 0.50m));
+        var proposal = await ProposedAsync(parsed);
+
+        // Prices 9.49, less rebates 6.99: 6.99 is 1.01 off 8.00, 9.49 is 1.49 off, so the rebates are subtracted.
+        (await ProposedPricesAsync(parsed)).Should().Equal(3.49m, 3.00m, 0.50m);
+        Check(proposal, "lines")!.Value.GetProperty("counted").GetDecimal().Should().Be(6.99m);
     }
 
     [Fact]
@@ -303,6 +323,18 @@ public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IC
         lines.GetProperty("difference").GetDecimal().Should().Be(-4.99m);
         lines.GetProperty("matches").GetBoolean().Should().BeFalse();
         AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_IGA_receipt_missing_a_line_proposes_every_line_at_its_printed_price()
+    {
+        var iga = IgaReceipt();
+        var parsed = iga with { Lines = [.. iga.Lines.Take(9)] };
+
+        (await ProposedPricesAsync(parsed)).Should().Equal([5.49m, 5.49m, .. Enumerable.Repeat(4.99m, 7)]);
+        var lines = Check(await ProposedAsync(parsed), "lines")!.Value;
+        lines.GetProperty("counted").GetDecimal().Should().Be(45.91m);
+        lines.GetProperty("printed").GetDecimal().Should().Be(50.90m);
     }
 
     // ---- Articles vs. the printed item count ----

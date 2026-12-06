@@ -127,16 +127,22 @@ public sealed class ReceiptConfirmationService(
     private static decimal MoneyOff(ReceiptAdjustment? adjustment) => adjustment is null ? 0m : -Math.Abs(adjustment.Amount);
 
     /// <summary>
-    /// How a receipt prints its discount and member-price adjustments, worked out from its own numbers: when the line
+    /// How a receipt prints its discount and member-price adjustments, worked out from its own numbers. When the line
     /// prices alone add up to the subtotal (within a cent per line) the adjustments are <see cref="AdjustmentStyle.InPrices"/>,
-    /// as IGA prints them (checked first, so it wins when both readings match); otherwise they are
-    /// <see cref="AdjustmentStyle.Subtracted"/>, whether or not the prices minus the adjustments match the subtotal
-    /// or a subtotal was read at all.
+    /// as IGA prints them (checked first, so it wins when both readings match); when the prices less the adjustments
+    /// match, they are <see cref="AdjustmentStyle.Subtracted"/>. When neither matches (a dropped line), the reading
+    /// nearer the subtotal decides, the prices alone on a tie of distance no: a tie keeps Subtracted. With no subtotal
+    /// read, <see cref="AdjustmentStyle.Subtracted"/>. Pricing and the lines add-up check both use this one decision.
     /// </summary>
     public static AdjustmentStyle AdjustmentStyleOf(ParsedReceipt receipt)
     {
         if (receipt.Subtotal is not { } subtotal) return AdjustmentStyle.Subtracted;
-        return Math.Abs(ReceiptAddUp.PricesTotal(receipt) - subtotal) <= ReceiptAddUp.LinesTolerance(receipt) ? AdjustmentStyle.InPrices : AdjustmentStyle.Subtracted;
+        var tolerance = ReceiptAddUp.LinesTolerance(receipt);
+        var inPrices = Math.Abs(ReceiptAddUp.PricesTotal(receipt) - subtotal);
+        var subtracted = Math.Abs(ReceiptAddUp.SubtractedTotal(receipt) - subtotal);
+        if (inPrices <= tolerance) return AdjustmentStyle.InPrices;
+        if (subtracted <= tolerance) return AdjustmentStyle.Subtracted;
+        return inPrices < subtracted ? AdjustmentStyle.InPrices : AdjustmentStyle.Subtracted;
     }
 
     private static decimal? PaidPerUnit(ReceiptLine line, AdjustmentStyle style)

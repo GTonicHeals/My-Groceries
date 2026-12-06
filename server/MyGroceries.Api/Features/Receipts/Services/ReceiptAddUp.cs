@@ -28,11 +28,23 @@ public static class ReceiptAddUp
     /// <summary>The line prices as printed, added up (a line whose price was not read counts nothing).</summary>
     public static decimal PricesTotal(ParsedReceipt receipt) => receipt.Lines.Sum(l => l.Price ?? 0m);
 
+    /// <summary>The line prices less their adjustments, added up.</summary>
+    public static decimal SubtractedTotal(ParsedReceipt receipt) =>
+        PricesTotal(receipt) - receipt.Lines.Sum(l => l.Adjustment is { } a ? Math.Abs(a.Amount) : 0m);
+
+    /// <summary>
+    /// What the lines come to in the given style: the prices when the receipt prints its adjustments in them, otherwise
+    /// the prices less the adjustments. The style is the one <c>ReceiptConfirmationService.AdjustmentStyleOf</c> chose,
+    /// the reading nearest the subtotal when neither matches (a dropped line), so the difference is the dropped amount.
+    /// </summary>
+    private static decimal LinesCome(ParsedReceipt receipt, AdjustmentStyle style) =>
+        style == AdjustmentStyle.InPrices ? PricesTotal(receipt) : SubtractedTotal(receipt);
+
     /// <summary>One cent per line: what the lines may be off the subtotal by.</summary>
     public static decimal LinesTolerance(ParsedReceipt receipt) => Cent * receipt.Lines.Count;
 
     /// <summary>
-    /// Lines vs. subtotal: what the lines come to (see <c>LinesCome</c>) against the printed subtotal, within a cent
+    /// Lines vs. subtotal: what the lines come to in the given adjustment style (see <c>LinesCome</c>) against the printed subtotal, within a cent
     /// per line.
     /// Subtotal plus taxes vs. total, within a cent.
     /// Articles read vs. the printed item count, exactly.
@@ -42,7 +54,7 @@ public static class ReceiptAddUp
         AddUpResult? lines = null;
         if (receipt.Subtotal is { } subtotal)
         {
-            lines = Result(LinesCome(receipt, style, subtotal), subtotal, LinesTolerance(receipt));
+            lines = Result(LinesCome(receipt, style), subtotal, LinesTolerance(receipt));
         }
 
         AddUpResult? total = null;
@@ -64,19 +76,6 @@ public static class ReceiptAddUp
     /// </summary>
     public static int ArticlesRead(ParsedReceipt receipt) =>
         receipt.Lines.Sum(l => l.Quantity is { } q && q >= 1 && q == decimal.Truncate(q) ? (int)Math.Min(q, 10_000m) : 1);
-
-    /// <summary>
-    /// What the lines come to. When the receipt prints its adjustments in the prices, the prices; otherwise the prices
-    /// less the adjustments, unless the prices alone are nearer the subtotal: a receipt that doesn't add up either way
-    /// (a dropped line) is reported the way that is closest, so the difference is the dropped amount.
-    /// </summary>
-    private static decimal LinesCome(ParsedReceipt receipt, AdjustmentStyle style, decimal subtotal)
-    {
-        var prices = PricesTotal(receipt);
-        if (style == AdjustmentStyle.InPrices) return prices;
-        var subtracted = prices - receipt.Lines.Sum(l => l.Adjustment is { } a ? Math.Abs(a.Amount) : 0m);
-        return Math.Abs(prices - subtotal) < Math.Abs(subtracted - subtotal) ? prices : subtracted;
-    }
 
     private static AddUpResult Result(decimal counted, decimal printed, decimal tolerance) =>
         new(counted, printed, counted - printed, Math.Abs(counted - printed) <= tolerance);
