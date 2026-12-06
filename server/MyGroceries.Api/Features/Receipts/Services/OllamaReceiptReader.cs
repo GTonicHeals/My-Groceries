@@ -109,7 +109,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             ],
             Stream: false,
             Format: Schema,
-            Options: new ChatOptions(Temperature: 0, NumCtx: options.Value.ContextLength));
+            Options: new ChatOptions(Temperature: 0, NumCtx: options.Value.ContextLength, NumPredict: options.Value.AnswerLength));
 
         ChatResponse? response;
         try
@@ -132,12 +132,13 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             return ReceiptReading.Failed(ReceiptReadFailure.ReaderUnavailable, "Ollama's answer was not JSON");
         }
 
-        // Ollama stops with "length" when the context is full: what it wrote is cut short, so it is not worth parsing.
+        // Ollama stops with "length" when the context is full or the answer cap is reached: what it wrote is cut short, so it is not worth parsing.
         if (response?.DoneReason == "length")
         {
-            logger.LogWarning("Ollama cut a receipt read off at the context length ({ContextLength} tokens).", options.Value.ContextLength);
+            logger.LogWarning("Ollama cut a receipt read off at the context length ({ContextLength} tokens) or the answer length ({AnswerLength} tokens).",
+                options.Value.ContextLength, options.Value.AnswerLength);
             return ReceiptReading.Failed(ReceiptReadFailure.ReaderUnavailable,
-                $"Ollama's answer was cut off at its context length; raise Ollama:ContextLength (now {options.Value.ContextLength})");
+                $"Ollama's answer was cut off at its context or answer length; raise Ollama:ContextLength (now {options.Value.ContextLength}) or Ollama:AnswerLength (now {options.Value.AnswerLength})");
         }
         if (response?.Message?.Content is not { Length: > 0 } content)
             return ReceiptReading.Failed(ReceiptReadFailure.Unreadable, "the model answered nothing");
@@ -196,7 +197,9 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
         string Role, string Content, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Images);
 
     private sealed record ChatOptions(
-        double Temperature, [property: JsonPropertyName("num_ctx")] int NumCtx);
+        double Temperature,
+        [property: JsonPropertyName("num_ctx")] int NumCtx,
+        [property: JsonPropertyName("num_predict")] int NumPredict);
 
     private sealed record ChatResponse(
         ChatResponseMessage? Message, [property: JsonPropertyName("done_reason")] string? DoneReason);

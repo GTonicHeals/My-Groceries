@@ -62,6 +62,22 @@ public sealed class OllamaReceiptReaderTests
     }
 
     [Fact]
+    public async Task Every_chat_request_caps_the_answer_at_4096_tokens_by_default()
+    {
+        var (_, request) = await ReadAsync(Answer(FullReceiptJson));
+
+        request.GetProperty("options").GetProperty("num_predict").GetInt32().Should().Be(4096);
+    }
+
+    [Fact]
+    public async Task The_answer_length_setting_is_what_is_sent()
+    {
+        var (_, request) = await ReadAsync(Answer(FullReceiptJson), new OllamaOptions { AnswerLength = 2048 });
+
+        request.GetProperty("options").GetProperty("num_predict").GetInt32().Should().Be(2048);
+    }
+
+    [Fact]
     public async Task The_request_asks_for_structured_output_and_sends_the_photo()
     {
         var (_, request) = await ReadAsync(Answer(FullReceiptJson));
@@ -137,7 +153,8 @@ public sealed class OllamaReceiptReaderTests
 
         reading.Receipt.Should().BeNull();
         reading.Failure.Should().Be(ReceiptReadFailure.ReaderUnavailable);
-        reading.Reason.Should().Contain("cut off").And.Contain("Ollama:ContextLength").And.NotContain("Corner Market");
+        reading.Reason.Should().Contain("cut off").And.Contain("Ollama:ContextLength").And.Contain("Ollama:AnswerLength")
+            .And.Contain("16384").And.Contain("4096").And.NotContain("Corner Market");
     }
 
     [Fact]
