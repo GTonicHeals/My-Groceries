@@ -1,0 +1,21 @@
+name: mygroceries
+
+services:
+  mygroceries:
+    build: .
+    ports:
+      # Only this machine can reach the app; put an HTTPS proxy in front of it (see README).
+      - "127.0.0.1:8081:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      # Open: anyone who can reach the app can create an account. Closed: nobody can.
+      Registration__Mode: Open
+      # Lets cookies work when you try the app over plain http://localhost:8081. Behind an HTTPS proxy that
+      # sends X-Forwarded-Proto, cookies are still marked Secure. Remove it to require HTTPS everywhere.
+      Cookies__RequireHttps: "false"
+    volumes:
+      - mygroceries-data:/app/App_Data
+    restart: unless-stopped
+
+volumes:
+  mygroceries-data:

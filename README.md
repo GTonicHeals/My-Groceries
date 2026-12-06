@@ -6,7 +6,81 @@ Scan a product and enter its shelf price. My Groceries compares the unit price w
 
 The history fills up from prices you check at the shelf and from receipt photos. Receipts are read by an open-source vision model running on your own machine.
 
-> Status: design phase. The vocabulary is in [`GLOSSARY.md`](GLOSSARY.md) and the decisions so far are in [`docs/adr/`](docs/adr/).
+> Status: early development. So far you can create an account, sign in and sign out. The vocabulary is in [`GLOSSARY.md`](GLOSSARY.md) and the decisions so far are in [`docs/adr/`](docs/adr/).
+
+Built with React 19, TypeScript, Vite, React Router and TanStack Query on the client, and ASP.NET Core (.NET 10)
+with SQLite on the server.
+
+## Run it with Docker
+
+```sh
+docker compose up --build
+```
+
+This builds the app and runs it on port 8081 of this machine only (`127.0.0.1:8081`). Its data (the SQLite
+database and the keys that sign cookies) lives in the `mygroceries-data` volume.
+
+To try it, open <http://localhost:8081/> on the same machine, create an account and sign in.
+
+### Serve it over HTTPS on a stable hostname
+
+For real use, My Groceries **must** be served over HTTPS on a hostname that does not change
+([ADR 0001](docs/adr/0001-self-hosted-with-a-local-receipt-model.md)). Browsers only allow the camera (barcode
+scanning), location (picking the store) and installing the app for offline use on HTTPS pages, and passkeys are
+tied to the hostname: change it and everyone has to sign in with a password and add their passkeys again.
+
+Pick one:
+
+- **Private, with Tailscale** (only your tailnet's devices can reach it):
+  `tailscale serve --bg 8081` serves it at `https://<machine>.<tailnet>.ts.net`.
+- **Public, with Tailscale Funnel**: `tailscale funnel --bg 8081`.
+- **Public, behind your own reverse proxy** (Caddy, nginx, Traefik...) that terminates TLS for your domain and
+  forwards to `127.0.0.1:8081`, sending `X-Forwarded-Proto` and `X-Forwarded-For`.
+
+The app trusts the `X-Forwarded-*` headers from any sender, so it must only be reachable through the proxy. That
+is why the compose file publishes the port on `127.0.0.1` only. If your proxy runs elsewhere, publish the port
+only where the proxy can reach it.
+
+### Settings
+
+Set these as `environment` entries in `docker-compose.yml` (nested settings use `__`):
+
+| Setting | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `Registration__Mode` | `Open`, `Closed` | `Open` | `Closed` refuses new accounts and hides the sign-up link. Open it to let your household sign up, then close it. |
+| `Cookies__RequireHttps` | `true`, `false` | `true` | The compose file sets `false` so you can try the app over plain `http://localhost`. Behind an HTTPS proxy cookies are still marked Secure; remove the setting to refuse plain HTTP entirely. |
+
+Without `Cookies__RequireHttps=false`, the sign-in pages fail over plain HTTP unless the proxy sends
+`X-Forwarded-Proto: https`.
+
+### Backup
+
+Back up the `mygroceries-data` volume (`/app/App_Data` in the container). It holds the SQLite database **and**
+the Data Protection keys (`App_Data/keys`); without the keys, everyone is signed out. The keys are stored
+unencrypted on Linux, so protect the volume's access accordingly.
+
+## Develop
+
+Requires the .NET 10 SDK and Node 22+.
+
+```sh
+npm ci
+dotnet run --project server/MyGroceries.Api --launch-profile https   # server on https://localhost:7290
+npm run dev                                                          # client; proxies /api and /Account to it
+```
+
+| Command | What it does |
+| --- | --- |
+| `dotnet test server` | Server tests: the HTTP API against a real SQLite database, with a fake clock |
+| `npm test` | Client tests: screens rendered against an API mocked with MSW |
+| `npm run typecheck` | Type-check the client |
+| `npm run build` | Type-check and build the client to `dist/` (bundled into the server on Release publish) |
+
+The database schema changes through EF Core migrations, applied at startup:
+
+```sh
+dotnet ef migrations add <Name> --project server/MyGroceries.Api --output-dir Data/Migrations
+```
 
 ## License
 
