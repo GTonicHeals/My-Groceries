@@ -164,6 +164,105 @@ public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IC
         lines[3].GetProperty("price").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    private static ReceiptLine Plain(string text, decimal price, decimal? rebate = null) =>
+        new(text, 1m, price, rebate is { } r ? new ReceiptAdjustment(ReceiptAdjustmentKind.Discount, "RABAIS SUR LE PRIX COURANT", -r) : null);
+
+    private static ParsedReceipt WithLines(decimal? subtotal, params ReceiptLine[] lines) =>
+        MaxiReceipt() with { Lines = lines, Subtotal = subtotal };
+
+    /// <summary>IGA prints each line at the price already paid, then a rebate line that only shows the saving.</summary>
+    private static ParsedReceipt IgaReceipt() => new(
+        new ReceiptStoreHeader("IGA", null),
+        new DateOnly(2026, 12, 5),
+        [
+            Plain("SAUCE TOMATE", 5.49m, 0.80m),
+            Plain("FROMAGE", 5.49m),
+            .. Enumerable.Range(0, 4).Select(i => Plain($"PRODUIT A{i}", 4.99m, 1.30m)),
+            .. Enumerable.Range(0, 4).Select(i => Plain($"PRODUIT B{i}", 4.99m, 0.30m)),
+        ],
+        50.90m,
+        [new ReceiptTax("TPS", 0.00m)],
+        50.90m);
+
+    private async Task<List<decimal?>> ProposedPricesAsync(ParsedReceipt parsed)
+    {
+        var client = await Host.SignedInClientAsync();
+        return (await ProposalAsync(client, await ReadReceiptAsync(Host, client, parsed))).GetProperty("lines").EnumerateArray()
+        .Select(l => l.GetProperty("price").ValueKind == JsonValueKind.Null ? (decimal?)null : l.GetProperty("price").GetDecimal()).ToList();
+    }
+
+    [Fact]
+    public async Task Rebates_already_in_the_printed_prices_are_not_subtracted_again()
+    {
+        var prices = await ProposedPricesAsync(IgaReceipt());
+
+        prices.Should().Equal([5.49m, 5.49m, .. Enumerable.Repeat(4.99m, 8)]);
+    }
+
+    [Fact]
+    public async Task Confirming_a_receipt_with_rebates_in_its_prices_saves_the_printed_prices_as_Specials()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (sauceProduct, sauce, store) = await SightingApiTests.SetUpAsync(client);
+        var (productProduct, produce) = await BananasAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, IgaReceipt());
+
+        await ConfirmedAsync(client, receipt, store, [Line(0, sauce, 5.49m), Line(2, produce, 4.99m, "Kg")]);
+
+        var sauceSighting = (await HistoryAsync(client, sauceProduct)).EnumerateArray().Single();
+        sauceSighting.GetProperty("price").GetDecimal().Should().Be(5.49m);
+        sauceSighting.GetProperty("isSpecial").GetBoolean().Should().BeTrue();
+        var produceSighting = (await HistoryAsync(client, productProduct)).EnumerateArray().Single();
+        produceSighting.GetProperty("price").GetDecimal().Should().Be(4.99m);
+        produceSighting.GetProperty("isSpecial").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_receipt_that_prints_regular_prices_and_subtracts_its_rebates_still_proposes_price_minus_rebate()
+    {
+        // 5.49 + 3.00 = 8.49; less the 1.00 rebate = 7.49, the subtotal.
+        var prices = await ProposedPricesAsync(WithLines(7.49m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)));
+
+        prices.Should().Equal(4.49m, 3.00m);
+    }
+
+    [Fact]
+    public async Task When_the_line_prices_alone_match_the_subtotal_the_rebates_are_in_them_even_if_subtracting_would_match_too()
+    {
+        // 0.00 rebate: both readings give 8.00; the prices alone are checked first.
+        var prices = await ProposedPricesAsync(WithLines(8.00m, Plain("SAUCE", 5.00m, 0.00m), Plain("PAIN", 3.00m)));
+
+        prices.Should().Equal(5.00m, 3.00m);
+    }
+
+    [Fact]
+    public async Task Rebates_are_subtracted_when_neither_reading_matches_the_subtotal_or_there_is_none()
+    {
+        (await ProposedPricesAsync(WithLines(20.00m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(4.49m, 3.00m);
+        (await ProposedPricesAsync(WithLines(null, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(4.49m, 3.00m);
+    }
+
+    [Fact]
+    public async Task A_subtotal_within_one_cent_per_line_still_matches()
+    {
+        // Two lines sum to 8.49; 8.51 is two cents off.
+        var prices = await ProposedPricesAsync(WithLines(8.51m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)));
+
+        prices.Should().Equal(5.49m, 3.00m);
+    }
+
+    [Fact]
+    public async Task Quantities_and_weighed_lines_divide_to_a_price_per_unit_whichever_style_the_receipt_prints()
+    {
+        var yogurt = new ReceiptLine("YOGOURT 4X100G", 3m, 7.47m, new ReceiptAdjustment(ReceiptAdjustmentKind.Discount, "RABAIS", -1.50m));
+        var bananas = new ReceiptLine("BANANES", 1.234m, 2.15m, null);
+
+        // Rebate in the prices: 7.47 + 2.15 = 9.62.
+        (await ProposedPricesAsync(WithLines(9.62m, yogurt, bananas))).Should().Equal(2.49m, 1.74m);
+        // Rebate subtracted: 9.62 - 1.50 = 8.12.
+        (await ProposedPricesAsync(WithLines(8.12m, yogurt, bananas))).Should().Equal(1.99m, 1.74m);
+    }
+
     [Fact]
     public async Task Only_a_read_receipt_has_a_proposal()
     {
