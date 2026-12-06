@@ -1,7 +1,7 @@
-using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using MyGroceries.Features.Receipts.Domain;
 
@@ -13,7 +13,7 @@ namespace MyGroceries.Features.Receipts.Services;
 /// (registered in Program.cs, no timeout of its own: the worker's read timeout cancels it). Tested at its HTTP
 /// boundary (a stub handler standing in for Ollama); the model itself is checked by hand. Never logs what is on the receipt, only statuses and error types.
 /// </summary>
-public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions> options, ILogger<OllamaReceiptReader> logger) : IReceiptReader
+public sealed partial class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions> options, TimeProvider clock, ILogger<OllamaReceiptReader> logger) : IReceiptReader
 {
     private const string Instructions = """
         You read grocery store receipts, in French or English. Copy what is printed; do not guess or invent anything.
@@ -23,7 +23,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
         - store.name: the store and its branch from the header, including a welcome line: "BIENVENUE CHEZ COOP IGA EXTRA CARAQUET"
           is the name "COOP IGA EXTRA CARAQUET", not just "IGA". "WELCOME TO ..." works the same way.
         - store.address: the street address, city and postal code printed under the name, when printed.
-        - date: the purchase date as YYYY-MM-DD.
+        - date: the purchase date exactly as printed, with its separators; do not reorder or reformat it.
 
         lines: one entry for every purchased item, top to bottom, with its text exactly as printed.
         - List a line once for every time it is printed, even when it is identical to the line before. Never merge or drop repeats.
@@ -158,7 +158,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             : ReceiptReading.Read(parsed);
     }
 
-    private static ParsedReceipt? ToParsed(ModelReceipt read)
+    private ParsedReceipt? ToParsed(ModelReceipt read)
     {
         var lines = (read.Lines ?? [])
             .Where(l => !string.IsNullOrWhiteSpace(l.Text))
@@ -169,12 +169,40 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Amount is not null)
             .Select(t => new ReceiptTax(t.Name!.Trim(), t.Amount!.Value))
             .ToList();
-        DateOnly? date = DateOnly.TryParseExact(read.Date?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
-            ? d
-            : null;
+        var date = ParsePrintedDate(read.Date, DateOnly.FromDateTime(clock.GetLocalNow().DateTime));
         return new ParsedReceipt(
             new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total, WholeCount(read.ItemCount));
     }
+
+    [GeneratedRegex(@"^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?!\d)")]
+    private static partial Regex PrintedDate();
+
+    /// <summary>
+    /// The purchase date as the model copied it from the receipt: three numbers split by <c>/</c>, <c>-</c> or <c>.</c> (text after them, such as a time, is ignored).
+    /// A four-digit year leads (Y/M/D) or trails (M/D/Y, else D/M/Y); with a two-digit year the order is ambiguous, so of
+    /// YY/MM/DD, DD/MM/YY and MM/DD/YY the latest real date not after today wins. A date in the future, or none that reads, is null.
+    /// </summary>
+    private static DateOnly? ParsePrintedDate(string? printed, DateOnly today)
+    {
+        if (printed is null || PrintedDate().Match(printed.Trim()) is not { Success: true } m) return null;
+        var (a, b, c) = (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value);
+        var (x, y, z) = (int.Parse(a), int.Parse(b), int.Parse(c));
+
+        IEnumerable<DateOnly?> candidates =
+            a.Length == 4 && c.Length <= 2 ? [Date(x, y, z)]
+            : c.Length == 4 && a.Length <= 2 ? [Date(z, x, y), Date(z, y, x)]
+            : a.Length <= 2 && c.Length <= 2 ? [Date(2000 + x, y, z), Date(2000 + z, y, x), Date(2000 + z, x, y)]
+            : [];
+
+        return a.Length == 4 || c.Length == 4
+            ? candidates.FirstOrDefault(d => d is not null) is { } first && first <= today ? first : null
+            : candidates.Where(d => d is not null && d <= today).Max();
+    }
+
+    private static DateOnly? Date(int year, int month, int day) =>
+        year is >= 1 and <= 9999 && month is >= 1 and <= 12 && day >= 1 && day <= DateTime.DaysInMonth(year, month)
+            ? new DateOnly(year, month, day)
+            : null;
 
     /// <summary>The printed item count when it is a whole, non-negative, int-sized number; anything else is ignored, not fatal.</summary>
     private static int? WholeCount(decimal? count) =>
