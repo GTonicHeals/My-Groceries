@@ -6,8 +6,12 @@ import { usePriceDisplay } from "../pricing/usePriceDisplay";
 import { basesFor, basisLabel } from "../verdict/unitPrice";
 import s from "./receipts.module.css";
 
-/** A receipt line matched to an Item: the price paid (as typed) and what it is per. */
+/**
+ * A receipt line matched to an Item: the price paid (as typed) and what it is per. `auto` is set when the Item
+ * came from the line's remembered Receipt name rather than from the user's search.
+ */
 export interface LineMatch {
+  auto: boolean;
   item: Item;
   product: Product;
   price: string;
@@ -34,7 +38,7 @@ export function ReceiptLineMatch({ line, match, onChange }: ReceiptLineMatchProp
   const choices = searching ? (products.data ?? []).flatMap((product) => product.items.map((item) => ({ item, product }))) : [];
 
   const choose = (item: Item, product: Product) => {
-    onChange({ item, product, price: line.price === null ? "" : String(line.price), basis: "Package" });
+    onChange({ item, product, price: line.price === null ? "" : String(line.price), basis: "Package", auto: false });
     setSearch("");
   };
 
@@ -50,6 +54,7 @@ export function ReceiptLineMatch({ line, match, onChange }: ReceiptLineMatchProp
           <div className={s.chosen}>
             <span>
               <strong>{match.item.name}</strong> <span className={c.hint}>({match.product.name})</span>
+              {match.auto && <span className={s.auto}> Matched automatically</span>}
             </span>
             <button type="button" className={c.secondary} onClick={() => onChange(null)}>
               Skip

@@ -52,17 +52,21 @@ export function tripFixture(overrides: Partial<Trip> = {}): Trip {
  * from GPS at upload (`storeId` overrides it, as a header match would), the date and total, and each line's price
  * paid for one.
  */
-export function proposalFor(receipt: Receipt, { storeId }: { storeId?: number | null } = {}): ReceiptProposal {
+export function proposalFor(
+  receipt: Receipt,
+  { storeId, remembered = {} }: { storeId?: number | null; remembered?: Record<string, number> } = {},
+): ReceiptProposal {
   const parsed = receipt.parsed!;
   return {
     storeId: storeId === undefined ? receipt.proposedStoreId : storeId,
     date: parsed.date,
     total: parsed.total,
     lines: parsed.lines.map((l) => {
-      if (l.price === null) return { text: l.text, quantity: l.quantity, price: null };
+      const itemId = remembered[l.text] ?? null;
+      if (l.price === null) return { text: l.text, quantity: l.quantity, price: null, itemId };
       const quantity = l.quantity !== null && l.quantity > 0 ? l.quantity : 1;
-      const paid = Math.round(((l.price + (l.adjustment?.amount ?? 0)) / quantity) * 100) / 100;
-      return { text: l.text, quantity: l.quantity, price: paid > 0 ? paid : null };
+      const paid = Math.round(((l.price - Math.abs(l.adjustment?.amount ?? 0)) / quantity) * 100) / 100;
+      return { text: l.text, quantity: l.quantity, price: paid > 0 ? paid : null, itemId };
     }),
   };
 }
@@ -71,7 +75,8 @@ export function proposalFor(receipt: Receipt, { storeId }: { storeId?: number | 
  * An in-memory stand-in for the receipts API, like the server: an upload adds a Queued receipt (newest first);
  * `finishReading` plays the background worker; Try again re-queues a Failed receipt; delete removes it.
  * `refuseUploads` answers every upload with that status and detail (the daily limit, say).
- * A Read receipt has a proposal (`proposalFor`; `headerStores` maps a receipt id to the Store its header names).
+ * A Read receipt has a proposal (`proposalFor`; `headerStores` maps a receipt id to the Store its header names;
+ * `receiptNames` maps a Store id to the Items remembered by line text there, which auto-match for that Store).
  * Confirming one records the body in `confirmations`, marks it Confirmed and adds a Trip (named from `stores`) to
  * `trips`, listed newest first. `refuseConfirmations` answers every confirmation with that status and detail.
  */
@@ -82,6 +87,7 @@ export function receiptsApi({
   stores = [],
   trips: initialTrips = [],
   headerStores = {},
+  receiptNames = {},
   refuseConfirmations,
 }: {
   available?: boolean;
@@ -90,6 +96,7 @@ export function receiptsApi({
   stores?: Store[];
   trips?: Trip[];
   headerStores?: Record<number, number | null>;
+  receiptNames?: Record<number, Record<string, number>>;
   refuseConfirmations?: { status: number; detail: string };
 } = {}) {
   const receipts: Receipt[] = structuredClone(initial);
@@ -133,11 +140,16 @@ export function receiptsApi({
       const receipt = receipts.find((r) => r.id === Number(params.id));
       return receipt ? HttpResponse.json(receipt) : new HttpResponse(null, { status: 404 });
     }),
-    http.get("/api/receipts/:id/proposal", ({ params }) => {
+    http.get("/api/receipts/:id/proposal", ({ params, request }) => {
       const receipt = receipts.find((r) => r.id === Number(params.id));
       if (!receipt) return new HttpResponse(null, { status: 404 });
       if (receipt.status !== "Read") return conflict("Only a receipt that has been read can be confirmed.");
-      return HttpResponse.json(proposalFor(receipt, { storeId: headerStores[receipt.id] }));
+      const proposed = headerStores[receipt.id] === undefined ? receipt.proposedStoreId : headerStores[receipt.id];
+      const chosen = new URL(request.url).searchParams.get("storeId");
+      const forStore = chosen === null ? proposed : Number(chosen);
+      return HttpResponse.json(
+        proposalFor(receipt, { storeId: proposed, remembered: forStore === null ? {} : (receiptNames[forStore] ?? {}) }),
+      );
     }),
     http.post("/api/receipts/:id/confirm", async ({ params, request }) => {
       const receipt = receipts.find((r) => r.id === Number(params.id));

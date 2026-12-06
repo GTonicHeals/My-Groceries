@@ -197,11 +197,16 @@ export interface Receipt {
   parsed: ParsedReceipt | null;
 }
 
-/** One receipt line to match, with `price`: what was paid for one (after its adjustment, divided by the quantity). */
+/**
+ * One receipt line to match, with `price`: what was paid for one (after its discount or member price, divided by
+ * the quantity). `itemId` is the Item remembered for this text (its Receipt name) at the Store's Chain: the line is
+ * auto-matched to it. Null when nothing is remembered.
+ */
 export interface ProposedLine {
   text: string;
   quantity: number | null;
   price: number | null;
+  itemId: number | null;
 }
 
 /**

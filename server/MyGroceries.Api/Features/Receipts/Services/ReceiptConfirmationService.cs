@@ -18,8 +18,10 @@ public sealed record ReceiptProposal(int? StoreId, DateOnly? Date, decimal? Tota
 /// <summary>
 /// One receipt line as printed, with <c>Price</c>: what was paid for one, the line's price after its discount or
 /// member-price adjustment divided by the quantity, to the cent. Null when the line's price was not read.
+/// <c>ItemId</c> is the Item its Receipt name was remembered for at the proposed Store's Chain (or at the Store when
+/// it has no Chain): auto-matched, and the user can still change or skip it. Null when nothing is remembered.
 /// </summary>
-public sealed record ProposedLine(string Text, decimal? Quantity, decimal? Price);
+public sealed record ProposedLine(string Text, decimal? Quantity, decimal? Price, int? ItemId = null);
 
 /// <summary>
 /// A line the user matched to an Item: <c>Line</c> is its position on the receipt, <c>Price</c> what was paid,
@@ -43,8 +45,12 @@ public sealed class ReceiptConfirmationService(
 {
     private const string AlreadyConfirmed = "This receipt is already confirmed.";
 
-    /// <summary>The proposal for a read receipt; null when it is not the account's. Refuses (409) any other receipt.</summary>
-    public async Task<ReceiptProposal?> ProposeAsync(string accountId, int id, CancellationToken ct = default)
+    /// <summary>
+    /// The proposal for a read receipt; null when it is not the account's. Refuses (409) any other receipt. Lines are
+    /// auto-matched by the Receipt names of <paramref name="chosenStoreId"/> when given (the user changed the Store
+    /// on the confirm screen; one that is not the account's matches nothing), else of the proposed Store.
+    /// </summary>
+    public async Task<ReceiptProposal?> ProposeAsync(string accountId, int id, int? chosenStoreId = null, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var receipt = await db.Receipts.AsNoTracking().OwnedBy(accountId).FirstOrDefaultAsync(r => r.Id == id, ct);
@@ -52,11 +58,15 @@ public sealed class ReceiptConfirmationService(
         var parsed = Confirmable(receipt);
         var stores = await db.Stores.AsNoTracking().OwnedBy(accountId).ToListAsync(ct);
         var chains = await db.Chains.AsNoTracking().OwnedBy(accountId).ToListAsync(ct);
+        var proposed = ProposeStore(parsed.Store.Name, stores, chains, receipt.ProposedStoreId);
+        var scope = stores.FirstOrDefault(s => s.Id == (chosenStoreId ?? proposed));
+        var remembered = scope is null ? [] : await RememberedAsync(db, accountId, scope, ct);
         return new ReceiptProposal(
-            ProposeStore(parsed.Store.Name, stores, chains, receipt.ProposedStoreId),
+            proposed,
             parsed.Date,
             parsed.Total,
-            parsed.Lines.Select(l => new ProposedLine(l.Text, l.Quantity, PaidPerUnit(l))).ToList());
+            parsed.Lines.Select(l => new ProposedLine(
+                l.Text, l.Quantity, PaidPerUnit(l), remembered.TryGetValue(ReceiptName.Normalize(l.Text), out var itemId) ? itemId : (int?)null)).ToList());
     }
 
     /// <summary>
@@ -89,11 +99,21 @@ public sealed class ReceiptConfirmationService(
         name.Trim().Length > 0 &&
         Regex.IsMatch(header, $@"(?<!\w){Regex.Escape(name.Trim())}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    /// <summary>The Items remembered by normalized line text for a Store: its Chain's Receipt names, or its own without a Chain.</summary>
+    private static async Task<Dictionary<string, int>> RememberedAsync(AppDbContext db, string accountId, Store store, CancellationToken ct) =>
+        await InScope(db.ReceiptNames.AsNoTracking().OwnedBy(accountId), store).ToDictionaryAsync(n => n.Text, n => n.ItemId, ct);
+
+    private static IQueryable<ReceiptName> InScope(IQueryable<ReceiptName> names, Store store) =>
+        store.ChainId is { } chainId ? names.Where(n => n.ChainId == chainId) : names.Where(n => n.StoreId == store.Id);
+
+    /// <summary>A discount or member-price adjustment is money off, whatever sign the reader gave it.</summary>
+    private static decimal MoneyOff(ReceiptAdjustment? adjustment) => adjustment is null ? 0m : -Math.Abs(adjustment.Amount);
+
     private static decimal? PaidPerUnit(ReceiptLine line)
     {
         if (line.Price is not { } price) return null;
         var quantity = line.Quantity is { } q && q > 0 ? q : 1m;
-        var paid = Math.Round((price + (line.Adjustment?.Amount ?? 0m)) / quantity, 2, MidpointRounding.AwayFromZero);
+        var paid = Math.Round((price + MoneyOff(line.Adjustment)) / quantity, 2, MidpointRounding.AwayFromZero);
         return paid > 0 ? paid : null;
     }
 
@@ -142,9 +162,15 @@ public sealed class ReceiptConfirmationService(
                 CreatedAt = now,
                 TripId = trip.Id,
             };
-            await SightingService.Apply(db, accountId, sighting, new SightingInput(line.ItemId, store.Id, date, line.Price, false, line.Basis), ct);
+            // A line with a discount or member-price line under it was bought on special, at the price paid.
+            var adjustment = parsed.Lines[line.Line].Adjustment;
+            var condition = adjustment?.Kind == ReceiptAdjustmentKind.MemberPrice ? new ConditionInput(ConditionKind.Member, null, "Member price") : null;
+            await SightingService.Apply(
+                db, accountId, sighting, new SightingInput(line.ItemId, store.Id, date, line.Price, adjustment is not null, line.Basis, condition), ct);
             db.Sightings.Add(sighting);
         }
+
+        await RememberAsync(db, accountId, store, lines.Select(l => (parsed.Lines[l.Line].Text, l.ItemId)).ToList(), ct);
 
         var bought = lines.Select(l => l.ItemId).Distinct().ToList();
         var replaced = await db.Sightings.OwnedBy(accountId)
@@ -157,6 +183,24 @@ public sealed class ReceiptConfirmationService(
 
         photos.Delete(receipt);
         return trip;
+    }
+
+    /// <summary>Remembers each matched line's text as the Item's Receipt name for the Store's Chain (or the Store): new, or changed to the new Item.</summary>
+    private static async Task RememberAsync(AppDbContext db, string accountId, Store store, List<(string Text, int ItemId)> matched, CancellationToken ct)
+    {
+        var existing = await InScope(db.ReceiptNames.OwnedBy(accountId), store).ToDictionaryAsync(n => n.Text, ct);
+        foreach (var (text, itemId) in matched)
+        {
+            var key = ReceiptName.Normalize(text);
+            if (key.Length == 0) continue;
+            if (existing.TryGetValue(key, out var name)) name.ItemId = itemId;
+            else
+            {
+                name = new ReceiptName { AccountId = accountId, ChainId = store.ChainId, StoreId = store.ChainId is null ? store.Id : null, Text = key, ItemId = itemId };
+                db.ReceiptNames.Add(name);
+                existing[key] = name;
+            }
+        }
     }
 
     /// <summary>What was read off the receipt, when it can be confirmed; otherwise refuses (409).</summary>

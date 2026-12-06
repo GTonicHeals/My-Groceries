@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Receipt> Receipts => Set<Receipt>();
     public DbSet<ReceiptDailyCount> ReceiptDailyCounts => Set<ReceiptDailyCount>();
     public DbSet<Trip> Trips => Set<Trip>();
+    public DbSet<ReceiptName> ReceiptNames => Set<ReceiptName>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -102,6 +103,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             // One Trip per receipt; a confirmed receipt cannot be deleted.
             e.HasOne<Receipt>().WithOne().HasForeignKey<Trip>(x => x.ReceiptId).OnDelete(DeleteBehavior.NoAction);
             e.HasIndex(x => new { x.AccountId, x.Date });
+        });
+
+        builder.Entity<ReceiptName>(e =>
+        {
+            e.Property(x => x.Text).HasMaxLength(ReceiptName.TextMaxLength);
+            // Removing a Chain, a Store or an Item removes its Receipt names (they never block the removal).
+            e.HasOne<Chain>().WithMany().HasForeignKey(x => x.ChainId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Store>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Item).WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.Cascade);
+            // One Item per line text, per Chain and per Store that has no Chain.
+            e.HasIndex(x => new { x.ChainId, x.Text }).IsUnique().HasFilter("\"ChainId\" IS NOT NULL");
+            e.HasIndex(x => new { x.StoreId, x.Text }).IsUnique().HasFilter("\"StoreId\" IS NOT NULL");
+            e.HasIndex(x => x.ItemId);
         });
 
         ApplyAccountOwnership(builder);

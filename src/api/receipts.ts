@@ -60,11 +60,14 @@ export function useReceipt(id: number) {
   return useQuery({ queryKey: [...RECEIPTS, id], queryFn: () => readFromServer<Receipt>(`/receipts/${id}`) });
 }
 
-/** What confirming a read receipt would save, to start the confirmation from. Reading it saves nothing. */
-export function useReceiptProposal(id: number, enabled: boolean) {
+/**
+ * What confirming a read receipt would save, to start the confirmation from. Reading it saves nothing. With
+ * `storeId` (the Store the user chose), lines are auto-matched by that Store's Chain's Receipt names.
+ */
+export function useReceiptProposal(id: number, enabled: boolean, storeId?: number) {
   return useQuery({
-    queryKey: [...RECEIPTS, id, "proposal"],
-    queryFn: () => readFromServer<ReceiptProposal>(`/receipts/${id}/proposal`),
+    queryKey: [...RECEIPTS, id, "proposal", storeId ?? null],
+    queryFn: () => readFromServer<ReceiptProposal>(`/receipts/${id}/proposal${storeId === undefined ? "" : `?storeId=${storeId}`}`),
     enabled,
     // The user's edits start from it: never swap it under them.
     staleTime: Infinity,

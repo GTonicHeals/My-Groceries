@@ -202,7 +202,7 @@ public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IC
         milkSighting.GetProperty("basis").GetString().Should().Be("Package");
         milkSighting.GetProperty("date").GetString().Should().Be("2026-12-05");
         milkSighting.GetProperty("storeId").GetInt32().Should().Be(store);
-        milkSighting.GetProperty("isSpecial").GetBoolean().Should().BeFalse();
+        milkSighting.GetProperty("isSpecial").GetBoolean().Should().BeTrue();   // the member price line under it
         milkSighting.GetProperty("unitPrice").GetDecimal().Should().Be(2.495m);
         var bananaSighting = (await HistoryAsync(client, bananaProduct)).EnumerateArray().Single();
         bananaSighting.GetProperty("basis").GetString().Should().Be("Kg");

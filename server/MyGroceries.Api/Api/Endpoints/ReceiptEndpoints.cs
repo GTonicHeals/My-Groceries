@@ -69,9 +69,10 @@ public static partial class ApiEndpoints
                 await service.DeleteAsync(AccountId(principal), id, ct) ? Results.NoContent() : Results.NotFound()));
 
         // What confirming a read receipt would save, as a starting point: nothing is saved. 409 unless it is Read.
-        receipts.MapGet("/{id:int}/proposal", (int id, ClaimsPrincipal principal, ReceiptConfirmationService service, CancellationToken ct) =>
+        // ?storeId= auto-matches the lines by that Store's Chain's Receipt names (the proposed Store's by default).
+        receipts.MapGet("/{id:int}/proposal", (int id, int? storeId, ClaimsPrincipal principal, ReceiptConfirmationService service, CancellationToken ct) =>
             Receipting(async () =>
-                await service.ProposeAsync(AccountId(principal), id, ct) is { } proposal
+                await service.ProposeAsync(AccountId(principal), id, storeId, ct) is { } proposal
                     ? Results.Ok(ReceiptProposalResponse.From(proposal))
                     : Results.NotFound()));
 

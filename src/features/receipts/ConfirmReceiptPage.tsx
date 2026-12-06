@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { errorText, isAuthRedirect, isServerUnreachable } from "../../api/client";
+import { useProducts } from "../../api/catalog";
 import { useConfirmReceipt, useReceipt, useReceiptProposal } from "../../api/receipts";
 import { useStores } from "../../api/stores";
 import type { MatchedLine, ReceiptProposal, Store } from "../../api/types";
@@ -52,7 +53,21 @@ function ConfirmForm({ receiptId, proposal, stores }: ConfirmFormProps) {
   const [storeId, setStoreId] = useState(proposal.storeId === null ? "" : String(proposal.storeId));
   const [date, setDate] = useState(proposal.date ?? "");
   const [total, setTotal] = useState(proposal.total === null ? "" : String(proposal.total));
-  const [matches, setMatches] = useState<(LineMatch | null)[]>(() => proposal.lines.map(() => null));
+  // What the user did to each line (matched, changed, skipped). A line they have not touched follows the
+  // auto-match for the chosen Store, which changes with the Store.
+  const [edits, setEdits] = useState<Record<number, LineMatch | null>>({});
+  const chosen = storeId === "" ? undefined : Number(storeId);
+  const suggestions = useReceiptProposal(receiptId, chosen !== undefined, chosen === proposal.storeId ? undefined : chosen);
+  const products = useProducts("");
+  const matches = proposal.lines.map((_, i): LineMatch | null => {
+    if (i in edits) return edits[i];
+    const suggested = suggestions.data?.lines[i];
+    if (!suggested || suggested.itemId === null) return null;
+    const product = products.data?.find((p) => p.items.some((item) => item.id === suggested.itemId));
+    const item = product?.items.find((it) => it.id === suggested.itemId);
+    if (!product || !item) return null;
+    return { item, product, price: suggested.price === null ? "" : String(suggested.price), basis: "Package", auto: true };
+  });
   const [problem, setProblem] = useState<string | null>(null);
 
   const onConfirm = (e: FormEvent) => {
@@ -104,7 +119,7 @@ function ConfirmForm({ receiptId, proposal, stores }: ConfirmFormProps) {
             key={i}
             line={line}
             match={matches[i]}
-            onChange={(match) => setMatches((all) => all.map((m, j) => (j === i ? match : m)))}
+            onChange={(match) => setEdits((all) => ({ ...all, [i]: match }))}
           />
         ))}
       </div>

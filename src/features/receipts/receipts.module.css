@@ -132,6 +132,12 @@
   font-style: italic;
 }
 
+.auto {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-style: italic;
+}
+
 .chosen {
   display: flex;
   flex-wrap: wrap;
