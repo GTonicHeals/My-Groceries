@@ -24,13 +24,13 @@ const products = () => [
     id: 2,
     name: "Chicken thighs",
     measure: "Weight",
-    items: [itemFixture({ id: 21, productId: 2, name: "Chicken thighs bulk", brand: null, packageSize: 0.5 })],
+    items: [itemFixture({ id: 21, productId: 2, name: "Chicken thighs bulk", brand: null, soldAs: "Weight", packageSize: 0.5 })],
   }),
   productFixture({
     id: 3,
     name: "Eggs",
     measure: "Count",
-    items: [itemFixture({ id: 31, productId: 3, name: "Eggs 12", brand: null, packageSize: 12 })],
+    items: [itemFixture({ id: 31, productId: 3, name: "Eggs 12", brand: null, soldAs: "Count", packageSize: 12 })],
   }),
 ];
 

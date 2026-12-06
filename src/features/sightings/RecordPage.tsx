@@ -8,7 +8,9 @@ import { useStores } from "../../api/stores";
 import type { Item, Product } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import c from "../catalog/catalog.module.css";
+import { Link } from "react-router";
 import { VerdictNote } from "../verdict/VerdictNote";
+import { needsConversion } from "../verdict/unitPrice";
 import { isImplausible } from "../verdict/verdict";
 import v from "../verdict/verdict.module.css";
 import { StorePicker } from "./StorePicker";
@@ -48,11 +50,12 @@ export function RecordPage() {
 
   // The Verdict is for the price being entered, against saved history only.
   const parsed = parseTag(tag);
-  const unitPrice = chosen ? unitPriceOf(tag, chosen.item.packageSize) : null;
+  const unitPrice = chosen ? unitPriceOf(tag, chosen.item, chosen.product.measure) : null;
+  const missingConversion = chosen ? needsConversion(chosen.item, chosen.product.measure) : false;
   const choose = (next: Chosen | null) => {
     setChosen(next);
     // A per-weight price only fits a Product counted in that weight or volume.
-    setTag((t) => ({ ...t, basis: basisFitting(t.basis, next?.product.measure) }));
+    setTag((t) => ({ ...t, basis: basisFitting(t.basis, next?.product.measure, next?.item.soldAs) }));
   };
 
   const onSave = (e: FormEvent) => {
@@ -123,9 +126,22 @@ export function RecordPage() {
 
         <StorePicker value={storeId} onChange={setStoreId} />
 
-        <TagFieldsForm value={tag} onChange={setTag} measure={chosen?.product.measure} currency={currency} />
+        <TagFieldsForm
+          value={tag}
+          onChange={setTag}
+          measure={chosen?.product.measure}
+          soldAs={chosen?.item.soldAs}
+          currency={currency}
+        />
 
-        {chosen && unitPrice !== null && parsed.ok && (
+        {chosen && missingConversion && (
+          <p className={v.pending}>
+            No Verdict: {chosen.item.name} is sold by {chosen.item.soldAs}, not {chosen.product.measure}, so it has no Unit price.{" "}
+            <Link to={`/products/${chosen.product.id}?edit=${chosen.item.id}`}>Add its conversion</Link>
+          </p>
+        )}
+
+        {chosen && !missingConversion && unitPrice !== null && parsed.ok && (
           cutOffs ? (
             <VerdictNote
               unitPrice={unitPrice}

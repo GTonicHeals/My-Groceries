@@ -71,7 +71,7 @@ public sealed class VerdictService(IDbContextFactory<AppDbContext> dbFactory, Ac
     {
         var earliest = DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).AddDays(-lookbackDays);
         var query = db.Sightings.AsNoTracking().OwnedBy(accountId)
-            .Include(s => s.Item).Include(s => s.Store)
+            .Include(s => s.Item).ThenInclude(i => i.Product).Include(s => s.Store)
             .Where(s => s.Date >= earliest);
         if (productId is { } id) query = query.Where(s => s.Item.ProductId == id);
         return (await query.ToListAsync(ct)).Where(s => UnitPriceCalculator.Derive(s) is not null).ToList();

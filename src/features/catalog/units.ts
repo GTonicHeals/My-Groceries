@@ -45,11 +45,14 @@ export function toBaseUnits(amount: number, unit: string, measure: Measure): num
   return round(amount * found.toBase);
 }
 
-/** A stored size as the amount and unit to show in a form: g or mL below one base unit, otherwise kg or L. */
-export function splitSize(base: number, measure: Measure): { amount: string; unit: string } {
+/**
+ * A stored size as the amount and unit to show: g or mL below one base unit, otherwise kg or L. Reading rounds to
+ * three places; a form passes six (what is stored) so that reopening it never alters a value.
+ */
+export function splitSize(base: number, measure: Measure, places = 3): { amount: string; unit: string } {
   const { entry } = UNITS[measure];
   const unit = base < 1 && entry.length > 1 ? entry[0] : (entry.find((u) => u.toBase === 1) ?? entry[0]);
-  return { amount: String(round(base * unit.perBase, 3)), unit: unit.unit };
+  return { amount: String(round(base * unit.perBase, places)), unit: unit.unit };
 }
 
 /** A stored size for reading, such as "500 g", "2 L" or "12 each". */

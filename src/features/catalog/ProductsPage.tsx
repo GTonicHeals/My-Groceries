@@ -80,7 +80,7 @@ export function ProductsPage() {
                 <ul className={s.itemSummary}>
                   {p.items.map((i) => (
                     <li key={i.id}>
-                      {i.name} · {formatSize(i.packageSize, p.measure)}
+                      {i.name} · {formatSize(i.packageSize, i.soldAs)}
                     </li>
                   ))}
                 </ul>

@@ -9,6 +9,8 @@ interface TagFieldsFormProps {
   onChange(next: TagFields): void;
   /** The Measure of the chosen Product, which decides what a tag can be priced per. Unknown: only per package. */
   measure: Measure | undefined;
+  /** The Measure the chosen Item is sold by when it differs from the Product's: its weight or volume units fit too. */
+  soldAs?: Measure;
   currency: string;
 }
 
@@ -16,7 +18,7 @@ interface TagFieldsFormProps {
  * The fields that describe a tag as it is printed, shared by recording a price and editing one: date, price
  * and what it is per, Special with its Condition and the claimed regular price.
  */
-export function TagFieldsForm({ value, onChange, measure, currency }: TagFieldsFormProps) {
+export function TagFieldsForm({ value, onChange, measure, soldAs, currency }: TagFieldsFormProps) {
   const set = (changes: Partial<TagFields>) => onChange({ ...value, ...changes });
   const multiBuy = value.isSpecial && value.condition === "MultiBuy";
 
@@ -45,7 +47,7 @@ export function TagFieldsForm({ value, onChange, measure, currency }: TagFieldsF
           disabled={multiBuy}
           onChange={(e) => set({ basis: e.target.value as PriceBasis })}
         >
-          {basesFor(measure).map((basis) => (
+          {basesFor(measure, soldAs).map((basis) => (
             <option key={basis} value={basis}>
               {basisLabel(basis)}
             </option>

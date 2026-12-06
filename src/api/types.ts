@@ -8,13 +8,19 @@ export interface Me {
 /** How a Product's Unit price is counted. Fixed when the Product is created. */
 export type Measure = "Weight" | "Volume" | "Count";
 
-/** One brand and size of a Product. `packageSize` is in the Product's base unit (kg, L or each). */
+/**
+ * One brand and size of a Product. `soldAs` is the Measure it is sold by (usually its Product's) and
+ * `packageSize` is in that Measure's base unit (kg, L or each). `conversion` is how many of the Product's base
+ * units one sold-as base unit is (1 each is 0.12 kg), for an Item sold differently; null when none is known.
+ */
 export interface Item {
   id: number;
   productId: number;
   name: string;
   brand: string | null;
+  soldAs: Measure;
   packageSize: number;
+  conversion: number | null;
 }
 
 export interface Product {
@@ -28,7 +34,9 @@ export interface Product {
 export interface ItemInput {
   name: string;
   brand: string | null;
+  soldAs: Measure;
   packageSize: number;
+  conversion: number | null;
 }
 
 /** A grocery store the account has priced things at. Position is absent for a Store added by name. */

@@ -3,7 +3,7 @@ import type { Item, ItemInput, Measure, Product } from "../api/types";
 
 /** Builders for catalog API responses. Override only what a test cares about. */
 export function itemFixture(overrides: Partial<Item> = {}): Item {
-  return { id: 1, productId: 1, name: "Natrel 2% milk 2 L", brand: "Natrel", packageSize: 2, ...overrides };
+  return { id: 1, productId: 1, name: "Natrel 2% milk 2 L", brand: "Natrel", soldAs: "Volume", packageSize: 2, conversion: null, ...overrides };
 }
 
 export function productFixture(overrides: Partial<Product> = {}): Product {

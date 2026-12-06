@@ -20,16 +20,26 @@ export function basisLabel(basis: PriceBasis): string {
   return BASES[basis].label;
 }
 
-/** The bases a tag for a Product of this Measure can have: the package, and its weight or volume units. */
-export function basesFor(measure: Measure | undefined): PriceBasis[] {
-  return (Object.keys(BASES) as PriceBasis[]).filter((b) => BASES[b].measure === null || BASES[b].measure === measure);
+/**
+ * The bases a tag can have: the package, and the weight or volume units of the Product's Measure or of the
+ * Measure the Item is sold by (which defaults to the Product's).
+ */
+export function basesFor(productMeasure: Measure | undefined, soldAs: Measure | undefined = productMeasure): PriceBasis[] {
+  return (Object.keys(BASES) as PriceBasis[]).filter(
+    (b) => BASES[b].measure === null || BASES[b].measure === productMeasure || BASES[b].measure === soldAs,
+  );
 }
 
 export interface TagPrice {
   /** The price as printed; a MultiBuy's total. */
   price: number;
-  /** The Item's size in the Product's base unit, used for a package price. */
+  /** The Item's size in the base unit of `soldAs`, used for a package price. */
   packageSize: number;
+  /** The Product's Measure, and the Measure the Item is sold by. */
+  productMeasure: Measure;
+  soldAs: Measure;
+  /** Product base units per sold-as base unit; null when there is none. Needed only when sold differently. */
+  conversion: number | null;
   basis?: PriceBasis;
   /** A MultiBuy's quantity: the price is the total for this many packages. */
   quantity?: number;
@@ -45,9 +55,38 @@ export function effectivePrice(price: number, quantity?: number): number {
  * place it is derived on the client. It mirrors the server's derivation, and both are tested against
  * shared/unit-price-cases.json so they cannot drift. Null when there is no Unit price.
  */
-export function deriveUnitPrice({ price, packageSize, basis = "Package", quantity }: TagPrice): number | null {
-  const divisor = BASES[basis].baseUnits ?? packageSize;
-  if (!(divisor > 0)) return null;
+export function deriveUnitPrice({
+  price,
+  packageSize,
+  productMeasure,
+  soldAs,
+  conversion,
+  basis = "Package",
+  quantity,
+}: TagPrice): number | null {
+  const divisor = divisorFor(basis, packageSize, productMeasure, soldAs, conversion);
+  if (divisor === null || !(divisor > 0)) return null;
   // Normalise floating-point noise first, then round half up to four decimals, as the server does.
   return Math.round(Number(((effectivePrice(price, quantity) / divisor) * 1e4).toPrecision(12))) / 1e4;
+}
+
+/** How many of the Product's base units the price is for; null when that cannot be known (a conversion is missing). */
+function divisorFor(
+  basis: PriceBasis,
+  packageSize: number,
+  productMeasure: Measure,
+  soldAs: Measure,
+  conversion: number | null,
+): number | null {
+  const { measure, baseUnits } = BASES[basis];
+  const sizeOrUnit = baseUnits ?? packageSize;
+  // A per-weight tag in the Product's own Measure needs no conversion; nor does an Item sold as its Product.
+  if (measure === productMeasure || (measure === null && soldAs === productMeasure)) return sizeOrUnit;
+  if (measure !== null && measure !== soldAs) return null;
+  return conversion === null ? null : sizeOrUnit * conversion;
+}
+
+/** Whether an Item needs a conversion it does not have, so none of its Sightings can have a Unit price. */
+export function needsConversion(item: { soldAs: Measure; conversion: number | null }, productMeasure: Measure): boolean {
+  return item.soldAs !== productMeasure && item.conversion === null;
 }

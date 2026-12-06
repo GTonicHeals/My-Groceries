@@ -1,4 +1,4 @@
-import type { ConditionKind, Measure, PriceBasis, Sighting, SightingInput } from "../../api/types";
+import type { ConditionKind, Item, Measure, PriceBasis, Sighting, SightingInput } from "../../api/types";
 import { basesFor, deriveUnitPrice, effectivePrice } from "../verdict/unitPrice";
 
 /** What the shared tag fields hold while they are being filled in: everything as typed. */
@@ -32,9 +32,9 @@ export function tagFromSighting(s: Sighting): TagFields {
   };
 }
 
-/** The basis to keep when the Product's Measure may have changed: the same one if it still fits, else the package. */
-export function basisFitting(basis: PriceBasis, measure: Measure | undefined): PriceBasis {
-  return basesFor(measure).includes(basis) ? basis : "Package";
+/** The basis to keep when the Item may have changed: the same one if it still fits, else the package. */
+export function basisFitting(basis: PriceBasis, measure: Measure | undefined, soldAs?: Measure): PriceBasis {
+  return basesFor(measure, soldAs).includes(basis) ? basis : "Package";
 }
 
 export type ParsedTag =
@@ -72,9 +72,19 @@ export function parseTag(f: TagFields): ParsedTag {
 }
 
 /** The Unit price of the tag as typed, or null while it cannot be told. The only derivation is `deriveUnitPrice`. */
-export function unitPriceOf(f: TagFields, packageSize: number): number | null {
+export function unitPriceOf(f: TagFields, item: Item, productMeasure: Measure): number | null {
   const parsed = parseTag(f);
-  return parsed.ok ? deriveUnitPrice({ price: parsed.price, packageSize, basis: parsed.input.basis, quantity: parsed.quantity }) : null;
+  return parsed.ok
+    ? deriveUnitPrice({
+        price: parsed.price,
+        packageSize: item.packageSize,
+        productMeasure,
+        soldAs: item.soldAs,
+        conversion: item.conversion,
+        basis: parsed.input.basis,
+        quantity: parsed.quantity,
+      })
+    : null;
 }
 
 /** The Condition's wording as the server will keep it: what was typed, else the default for its values. */

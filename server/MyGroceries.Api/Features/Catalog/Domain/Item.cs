@@ -16,6 +16,17 @@ public class Item : IAccountOwned
     public string Name { get; set; } = "";
     public string? Brand { get; set; }
 
-    /// <summary>In the Product's base unit: kg for Weight, L for Volume, each for Count.</summary>
+    /// <summary>The Measure this Item is sold by. Usually its Product's; a banana is sold by Count on a Product measured by Weight.</summary>
+    public Measure SoldAs { get; set; }
+
+    /// <summary>In the base unit of <see cref="SoldAs"/>: kg for Weight, L for Volume, each for Count.</summary>
     public double PackageSize { get; set; }
+
+    /// <summary>
+    /// How many of the Product's base units one <see cref="SoldAs"/> base unit is (1 each is 0.12 kg).
+    /// Only for an Item sold differently from its Product; null when not needed or not yet known.
+    /// </summary>
+    public decimal? Conversion { get; set; }
+
+    public const decimal MaxConversion = 1_000_000m;
 }

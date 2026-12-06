@@ -38,6 +38,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         {
             e.Property(x => x.Name).HasMaxLength(Item.NameMaxLength);
             e.Property(x => x.Brand).HasMaxLength(Item.BrandMaxLength);
+            e.Property(x => x.SoldAs).HasConversion<string>().HasMaxLength(16);
             // An Item goes with its Product.
             e.HasOne(x => x.Product).WithMany(p => p.Items).HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Cascade);
         });

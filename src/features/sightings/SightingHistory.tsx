@@ -136,7 +136,13 @@ function EditSighting({ product, sighting, onDone }: { product: Product; sightin
         </select>
       </label>
       <StorePicker value={storeId} onChange={setStoreId} />
-      <TagFieldsForm value={tag} onChange={setTag} measure={product.measure} currency={currency} />
+      <TagFieldsForm
+        value={tag}
+        onChange={setTag}
+        measure={product.measure}
+        soldAs={product.items.find((i) => i.id === Number(itemId))?.soldAs}
+        currency={currency}
+      />
       {problem && <p role="alert" className={c.error}>{problem}</p>}
       {update.isError && <p role="alert" className={c.error}>{errorText(update.error)}</p>}
       <div className={c.actions}>

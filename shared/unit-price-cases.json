@@ -15,5 +15,13 @@
   { "name": "a per-weight tag does not need a package size", "price": 4, "packageSize": 0, "basis": "Kg", "unitPrice": 4 },
   { "name": "a MultiBuy 2 for 5 on a 2 L package", "price": 5, "packageSize": 2, "quantity": 2, "unitPrice": 1.25 },
   { "name": "a MultiBuy 3 for 10 rounds to four decimals", "price": 10, "packageSize": 1, "quantity": 3, "unitPrice": 3.3333 },
-  { "name": "a MultiBuy on a package with no size has no Unit price", "price": 5, "packageSize": 0, "quantity": 2, "unitPrice": null }
+  { "name": "a MultiBuy on a package with no size has no Unit price", "price": 5, "packageSize": 0, "quantity": 2, "unitPrice": null },
+  { "name": "6 bananas sold each at 3.00, 1 each is 0.12 kg", "price": 3, "packageSize": 6, "soldAs": "Count", "conversion": 0.12, "productMeasure": "Weight", "unitPrice": 4.1667 },
+  { "name": "a MultiBuy on a converted Item", "price": 5, "packageSize": 6, "quantity": 2, "soldAs": "Count", "conversion": 0.12, "productMeasure": "Weight", "unitPrice": 3.4722 },
+  { "name": "a per-kg tag on an Item sold each needs no conversion", "price": 2.5, "packageSize": 6, "basis": "Kg", "soldAs": "Count", "productMeasure": "Weight", "unitPrice": 2.5 },
+  { "name": "a per-g tag on a Product measured in L, Item sold by weight, 1 kg is 0.9 L", "price": 0.004, "packageSize": 0.5, "basis": "G", "soldAs": "Weight", "conversion": 0.9, "productMeasure": "Volume", "unitPrice": 4.4444 },
+  { "name": "a per-kg tag on an Item sold each with a conversion still ignores the conversion", "price": 2.5, "packageSize": 6, "basis": "Kg", "soldAs": "Count", "conversion": 0.12, "productMeasure": "Weight", "unitPrice": 2.5 },
+  { "name": "an Item sold differently with no conversion has no Unit price", "price": 3, "packageSize": 6, "soldAs": "Count", "productMeasure": "Weight", "unitPrice": null },
+  { "name": "a per-g tag matching the sold-as Measure with no conversion has no Unit price", "price": 0.004, "packageSize": 0.5, "basis": "G", "soldAs": "Weight", "productMeasure": "Volume", "unitPrice": null },
+  { "name": "a conversion is ignored when sold as the Product's Measure", "price": 5, "packageSize": 2, "soldAs": "Volume", "conversion": 3, "productMeasure": "Volume", "unitPrice": 2.5 }
 ]

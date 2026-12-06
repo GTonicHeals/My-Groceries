@@ -55,6 +55,9 @@ export function sightingsApi({
       unitPrice: deriveUnitPrice({
         price: s.price,
         packageSize: item.packageSize,
+        productMeasure: products.find((p) => p.id === item.productId)!.measure,
+        soldAs: item.soldAs,
+        conversion: item.conversion,
         basis: s.basis,
         quantity: s.condition?.quantity ?? undefined,
       }),

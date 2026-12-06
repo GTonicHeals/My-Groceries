@@ -94,7 +94,7 @@ describe("Product screen", () => {
     await screen.findByText("1 L");
     expect(rowOf("Lactantia 2% milk 250 mL")).toHaveTextContent("Lactantia");
     expect(api.requests).toEqual([
-      { method: "PUT", path: "/items/12", body: { name: "Lactantia 2% milk 250 mL", brand: "Lactantia", packageSize: 1 } },
+      { method: "PUT", path: "/items/12", body: { name: "Lactantia 2% milk 250 mL", brand: "Lactantia", soldAs: "Volume", packageSize: 1, conversion: null } },
     ]);
   });
 

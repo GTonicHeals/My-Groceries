@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   useAddItem,
   useDeleteItem,
@@ -46,7 +46,9 @@ function ProductDetail({ product }: { product: Product }) {
   const updateItem = useUpdateItem();
   const deleteItem = useDeleteItem();
   const [name, setName] = useState(product.name);
-  const [editingId, setEditingId] = useState<number | null>(null);
+  // `?edit=<item id>` opens that Item's form, as the link from the phone's "add its conversion" hint does.
+  const [params] = useSearchParams();
+  const [editingId, setEditingId] = useState<number | null>(() => Number(params.get("edit")) || null);
   const [confirming, setConfirming] = useState<{ kind: "product" } | { kind: "item"; item: Item } | null>(null);
   // A refused delete (the server explains why) or a failed one.
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -118,7 +120,14 @@ function ProductDetail({ product }: { product: Product }) {
                   <span className={s.rowName}>{item.name}</span>
                   <span className={s.meta}>
                     {item.brand ? `${item.brand} · ` : ""}
-                    <span>{formatSize(item.packageSize, product.measure)}</span>
+                    <span>{formatSize(item.packageSize, item.soldAs)}</span>
+                    {item.soldAs !== product.measure && (
+                      <span>
+                        {item.conversion === null
+                          ? " · needs a conversion"
+                          : ` · 1 ${baseUnit(item.soldAs)} ≈ ${formatSize(item.conversion, product.measure)}`}
+                      </span>
+                    )}
                   </span>
                 </div>
                 <div className={s.actions}>

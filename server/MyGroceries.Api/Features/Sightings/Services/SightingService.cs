@@ -38,7 +38,7 @@ public sealed class SightingService(IDbContextFactory<AppDbContext> dbFactory, T
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         if (!await db.Products.OwnedBy(accountId).AnyAsync(p => p.Id == productId, ct)) return null;
         var found = await db.Sightings.AsNoTracking().OwnedBy(accountId)
-            .Include(s => s.Item).Include(s => s.Store)
+            .Include(s => s.Item).ThenInclude(i => i.Product).Include(s => s.Store)
             .Where(s => s.Item.ProductId == productId)
             .ToListAsync(ct);
         return found.OrderByDescending(s => s.Date).ThenByDescending(s => s.CreatedAt).ThenBy(s => s.Id)
@@ -104,7 +104,7 @@ public sealed class SightingService(IDbContextFactory<AppDbContext> dbFactory, T
     }
 
     private static Task<Sighting?> Load(AppDbContext db, string accountId, Guid id, CancellationToken ct) =>
-        db.Sightings.AsNoTracking().OwnedBy(accountId).Include(s => s.Item).Include(s => s.Store)
+        db.Sightings.AsNoTracking().OwnedBy(accountId).Include(s => s.Item).ThenInclude(i => i.Product).Include(s => s.Store)
             .SingleOrDefaultAsync(s => s.Id == id, ct);
 
     private static SightingView View(Sighting s) => new(s, UnitPriceCalculator.Derive(s));
@@ -119,8 +119,8 @@ public sealed class SightingService(IDbContextFactory<AppDbContext> dbFactory, T
                    ?? throw new SightingException("Item not found.");
         if (!await db.Stores.OwnedBy(accountId).AnyAsync(s => s.Id == input.StoreId, ct))
             throw new SightingException("Store not found.");
-        if (input.Basis.MeasureOf() is { } basisMeasure && basisMeasure != item.Product.Measure)
-            throw new SightingException($"A price per {input.Basis.Label()} does not fit {item.Product.Name}, which is counted in {BaseUnit(item.Product.Measure)}.");
+        if (input.Basis.MeasureOf() is { } basisMeasure && basisMeasure != item.Product.Measure && basisMeasure != item.SoldAs)
+            throw new SightingException($"A price per {input.Basis.Label()} does not fit {item.Name}, which is counted in {BaseUnit(item.Product.Measure)} (sold by {BaseUnit(item.SoldAs)}).");
         var condition = await ValidateConditionAsync(db, accountId, input, ct);
         if (input.ClaimedRegularPrice is { } claimed)
         {

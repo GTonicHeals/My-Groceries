@@ -94,24 +94,27 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
 
     /// <summary>Adds an Item to a Product. Null when the Product is not found.</summary>
     public async Task<Item?> AddItemAsync(
-        string accountId, int productId, string? name, string? brand, double packageSize, CancellationToken ct = default)
+        string accountId, int productId, string? name, string? brand, double packageSize,
+        Measure? soldAs, decimal? conversion, CancellationToken ct = default)
     {
         var item = new Item { AccountId = accountId, ProductId = productId };
-        Apply(item, name, brand, packageSize);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        if (!await db.Products.OwnedBy(accountId).AnyAsync(p => p.Id == productId, ct)) return null;
+        var product = await db.Products.AsNoTracking().OwnedBy(accountId).SingleOrDefaultAsync(p => p.Id == productId, ct);
+        if (product is null) return null;
+        Apply(item, product.Measure, name, brand, packageSize, soldAs, conversion);
         db.Items.Add(item);
         await db.SaveChangesAsync(ct);
         return item;
     }
 
     public async Task<Item?> UpdateItemAsync(
-        string accountId, int id, string? name, string? brand, double packageSize, CancellationToken ct = default)
+        string accountId, int id, string? name, string? brand, double packageSize,
+        Measure? soldAs, decimal? conversion, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
-        var item = await db.Items.OwnedBy(accountId).SingleOrDefaultAsync(i => i.Id == id, ct);
+        var item = await db.Items.OwnedBy(accountId).Include(i => i.Product).SingleOrDefaultAsync(i => i.Id == id, ct);
         if (item is null) return null;
-        Apply(item, name, brand, packageSize);
+        Apply(item, item.Product.Measure, name, brand, packageSize, soldAs, conversion);
         await db.SaveChangesAsync(ct);
         return item;
     }
@@ -140,7 +143,8 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
                 $"This {what} has Sightings, so it cannot be deleted. Delete its Sightings first.");
     }
 
-    private static void Apply(Item item, string? name, string? brand, double packageSize)
+    private static void Apply(
+        Item item, Measure productMeasure, string? name, string? brand, double packageSize, Measure? soldAs, decimal? conversion)
     {
         item.Name = ValidName(name, Item.NameMaxLength);
         var trimmedBrand = brand?.Trim();
@@ -152,6 +156,14 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
         if (packageSize > Item.MaxPackageSize)
             throw new CatalogException($"Package size is at most {Item.MaxPackageSize:0}.");
         item.PackageSize = packageSize;
+        item.SoldAs = soldAs ?? productMeasure;
+        if (conversion is not null && item.SoldAs == productMeasure)
+            throw new CatalogException("A conversion is only for an Item sold differently from its Product's Measure.");
+        if (conversion is { } c && !(c > 0))
+            throw new CatalogException("A conversion must be more than zero.");
+        if (conversion > Item.MaxConversion)
+            throw new CatalogException($"A conversion is at most {Item.MaxConversion:0}.");
+        item.Conversion = conversion;
     }
 
     private static string ValidName(string? name, int maxLength)

@@ -37,7 +37,7 @@ public static partial class ApiEndpoints
         products.MapPost("/{productId:int}/items", (int productId, SaveItemRequest req, ClaimsPrincipal principal, CatalogService catalog, CancellationToken ct) =>
             Catalog(async () =>
             {
-                var item = await catalog.AddItemAsync(AccountId(principal), productId, req.Name, req.Brand, req.PackageSize, ct);
+                var item = await catalog.AddItemAsync(AccountId(principal), productId, req.Name, req.Brand, req.PackageSize, req.SoldAs, req.Conversion, ct);
                 return item is null ? Results.NotFound() : Results.Created($"/api/items/{item.Id}", ItemResponse.From(item));
             }));
 
@@ -50,7 +50,7 @@ public static partial class ApiEndpoints
 
         items.MapPut("/{id:int}", (int id, SaveItemRequest req, ClaimsPrincipal principal, CatalogService catalog, CancellationToken ct) =>
             Catalog(async () =>
-                await catalog.UpdateItemAsync(AccountId(principal), id, req.Name, req.Brand, req.PackageSize, ct) is { } i
+                await catalog.UpdateItemAsync(AccountId(principal), id, req.Name, req.Brand, req.PackageSize, req.SoldAs, req.Conversion, ct) is { } i
                     ? Results.Ok(ItemResponse.From(i))
                     : Results.NotFound()));
 

@@ -160,7 +160,7 @@ public sealed class CatalogApiTests(ApiTestHostFixture fixture) : IClassFixture<
 
         res.StatusCode.Should().Be(HttpStatusCode.Created);
         var item = await res.Content.ReadFromJsonAsync<JsonElement>();
-        item.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo(["id", "productId", "name", "brand", "packageSize"]);
+        item.EnumerateObject().Select(x => x.Name).Should().BeEquivalentTo(["id", "productId", "name", "brand", "soldAs", "packageSize", "conversion"]);
         item.GetProperty("productId").GetInt32().Should().Be(id);
         item.GetProperty("name").GetString().Should().Be("Natrel 2% milk 2 L");
         item.GetProperty("brand").GetString().Should().Be("Natrel");
