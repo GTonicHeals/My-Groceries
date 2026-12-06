@@ -173,12 +173,17 @@ public sealed class ReceiptService(
         return receipt;
     }
 
-    /// <summary>Deletes a receipt and its photo. False when it is not the account's.</summary>
+    /// <summary>
+    /// Deletes a receipt and its photo. False when it is not the account's. Refuses (409) a confirmed receipt: its
+    /// Trip stands on it.
+    /// </summary>
     public async Task<bool> DeleteAsync(string accountId, int id, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var receipt = await db.Receipts.OwnedBy(accountId).FirstOrDefaultAsync(r => r.Id == id, ct);
         if (receipt is null) return false;
+        if (receipt.Status == ReceiptStatus.Confirmed)
+            throw new ReceiptConflictException("A confirmed receipt can't be deleted: it is a Trip now.");
         db.Receipts.Remove(receipt);
         await db.SaveChangesAsync(ct);
         photos.Delete(receipt);

@@ -1,5 +1,6 @@
 using MyGroceries.Features.Receipts.Domain;
 using MyGroceries.Features.Receipts.Services;
+using MyGroceries.Features.Sightings.Domain;
 
 namespace MyGroceries.Api;
 
@@ -15,4 +16,23 @@ public sealed record ReceiptResponse(
 {
     public static ReceiptResponse From(Receipt r) =>
         new(r.Id, r.Status, r.UploadedAt, r.ProposedStoreId, r.Problem, ReceiptService.Parsed(r));
+}
+
+/// <summary>
+/// What confirming a read receipt would save, to start from: the Store proposed from the header (or GPS at upload),
+/// null when the user must pick; the receipt's date and total; and each line with the price paid for one.
+/// </summary>
+public sealed record ReceiptProposalResponse(int? StoreId, DateOnly? Date, decimal? Total, IReadOnlyList<ProposedLine> Lines)
+{
+    public static ReceiptProposalResponse From(ReceiptProposal p) => new(p.StoreId, p.Date, p.Total, p.Lines);
+}
+
+/// <summary>A receipt line matched to an Item: its position on the receipt, the price paid and what it is per (a package when omitted).</summary>
+public sealed record MatchedLineBody(int Line, int ItemId, decimal Price, PriceBasis? Basis);
+
+/// <summary>A confirmed receipt: the Store, date and total with taxes the user settled on, and the lines matched (the rest are skipped).</summary>
+public sealed record ConfirmReceiptRequest(int StoreId, DateOnly? Date, decimal? Total, IReadOnlyList<MatchedLineBody>? Lines)
+{
+    public ReceiptConfirmation ToConfirmation() => new(
+        StoreId, Date, Total, (Lines ?? []).Select(l => new MatchedLine(l.Line, l.ItemId, l.Price, l.Basis ?? PriceBasis.Package)).ToList());
 }

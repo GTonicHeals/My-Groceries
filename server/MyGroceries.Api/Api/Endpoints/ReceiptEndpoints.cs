@@ -3,6 +3,7 @@ using System.Security.Claims;
 using Microsoft.AspNetCore.Mvc;
 using MyGroceries.Features.Receipts.Domain;
 using MyGroceries.Features.Receipts.Services;
+using MyGroceries.Features.Sightings.Services;
 
 namespace MyGroceries.Api;
 
@@ -51,6 +52,8 @@ public static partial class ApiEndpoints
         {
             if (await service.OpenPhotoAsync(AccountId(principal), id, ct) is not { } photo) return Results.NotFound();
             response.Headers.CacheControl = "private, no-store";
+            // Served only as the image type its bytes were checked to be.
+            response.Headers.XContentTypeOptions = "nosniff";
             return Results.Stream(photo.Photo, photo.Type.ContentType());
         });
 
@@ -60,8 +63,34 @@ public static partial class ApiEndpoints
                     ? Results.Ok(ReceiptResponse.From(receipt))
                     : Results.NotFound()));
 
-        receipts.MapDelete("/{id:int}", async (int id, ClaimsPrincipal principal, ReceiptService service, CancellationToken ct) =>
-            await service.DeleteAsync(AccountId(principal), id, ct) ? Results.NoContent() : Results.NotFound());
+        // 409 for a confirmed receipt (it is a Trip now).
+        receipts.MapDelete("/{id:int}", (int id, ClaimsPrincipal principal, ReceiptService service, CancellationToken ct) =>
+            Receipting(async () =>
+                await service.DeleteAsync(AccountId(principal), id, ct) ? Results.NoContent() : Results.NotFound()));
+
+        // What confirming a read receipt would save, as a starting point: nothing is saved. 409 unless it is Read.
+        receipts.MapGet("/{id:int}/proposal", (int id, ClaimsPrincipal principal, ReceiptConfirmationService service, CancellationToken ct) =>
+            Receipting(async () =>
+                await service.ProposeAsync(AccountId(principal), id, ct) is { } proposal
+                    ? Results.Ok(ReceiptProposalResponse.From(proposal))
+                    : Results.NotFound()));
+
+        // One write: 201 with the Trip. 400 (nothing saved) for a confirmation that does not add up; 409 unless the
+        // receipt is Read (confirming twice included).
+        receipts.MapPost("/{id:int}/confirm", (int id, ConfirmReceiptRequest req, ClaimsPrincipal principal, ReceiptConfirmationService service, CancellationToken ct) =>
+            Receipting(async () =>
+            {
+                try
+                {
+                    return await service.ConfirmAsync(AccountId(principal), id, req.ToConfirmation(), ct) is { } trip
+                        ? Results.Created("/api/trips", TripResponse.From(trip))
+                        : Results.NotFound();
+                }
+                catch (SightingException ex)
+                {
+                    return BadInput(ex.Message);
+                }
+            }));
     }
 
     /// <summary>Room for the multipart form's boundaries and headers around the photo.</summary>

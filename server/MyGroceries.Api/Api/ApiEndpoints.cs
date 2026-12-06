@@ -33,6 +33,7 @@ public static partial class ApiEndpoints
         MapVerdict(api);
         MapBarcodeLookup(api);
         MapReceipts(api);
+        MapTrips(api);
 
         // An unknown /api path is a 404, not the client app's fallback page.
         api.MapFallback("{**path}", () => Results.NotFound());

@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import type { ParsedReceipt, Receipt } from "../api/types";
+import type { ParsedReceipt, Receipt, ReceiptConfirmation, ReceiptProposal, Store, Trip } from "../api/types";
 
 /** A Maxi receipt as the reader returns it: milk at the member price, bananas by weight, GST and QST. */
 export function parsedReceiptFixture(overrides: Partial<ParsedReceipt> = {}): ParsedReceipt {
@@ -43,24 +43,63 @@ export interface ReceivedUpload {
   fields: string[];
 }
 
+export function tripFixture(overrides: Partial<Trip> = {}): Trip {
+  return { id: 1, storeId: 1, storeName: "Maxi Laurier", date: "2026-12-05", total: 8.21, receiptId: 1, ...overrides };
+}
+
+/**
+ * The proposal the server makes for a read receipt, worked out as it does from what was read: the Store picked
+ * from GPS at upload (`storeId` overrides it, as a header match would), the date and total, and each line's price
+ * paid for one.
+ */
+export function proposalFor(receipt: Receipt, { storeId }: { storeId?: number | null } = {}): ReceiptProposal {
+  const parsed = receipt.parsed!;
+  return {
+    storeId: storeId === undefined ? receipt.proposedStoreId : storeId,
+    date: parsed.date,
+    total: parsed.total,
+    lines: parsed.lines.map((l) => {
+      if (l.price === null) return { text: l.text, quantity: l.quantity, price: null };
+      const quantity = l.quantity !== null && l.quantity > 0 ? l.quantity : 1;
+      const paid = Math.round(((l.price + (l.adjustment?.amount ?? 0)) / quantity) * 100) / 100;
+      return { text: l.text, quantity: l.quantity, price: paid > 0 ? paid : null };
+    }),
+  };
+}
+
 /**
  * An in-memory stand-in for the receipts API, like the server: an upload adds a Queued receipt (newest first);
  * `finishReading` plays the background worker; Try again re-queues a Failed receipt; delete removes it.
  * `refuseUploads` answers every upload with that status and detail (the daily limit, say).
+ * A Read receipt has a proposal (`proposalFor`; `headerStores` maps a receipt id to the Store its header names).
+ * Confirming one records the body in `confirmations`, marks it Confirmed and adds a Trip (named from `stores`) to
+ * `trips`, listed newest first. `refuseConfirmations` answers every confirmation with that status and detail.
  */
 export function receiptsApi({
   available = true,
   receipts: initial = [],
   refuseUploads,
+  stores = [],
+  trips: initialTrips = [],
+  headerStores = {},
+  refuseConfirmations,
 }: {
   available?: boolean;
   receipts?: Receipt[];
   refuseUploads?: { status: number; detail: string };
+  stores?: Store[];
+  trips?: Trip[];
+  headerStores?: Record<number, number | null>;
+  refuseConfirmations?: { status: number; detail: string };
 } = {}) {
   const receipts: Receipt[] = structuredClone(initial);
+  const trips: Trip[] = structuredClone(initialTrips);
   const uploads: ReceivedUpload[] = [];
+  const confirmations: { id: number; body: ReceiptConfirmation }[] = [];
   let listReads = 0;
   let nextId = 100;
+  let nextTripId = 500;
+  const conflict = (detail: string) => HttpResponse.json({ status: 409, detail }, { status: 409 });
 
   const handlers = [
     http.get("/api/receipts/availability", () => HttpResponse.json({ available })),
@@ -86,9 +125,37 @@ export function receiptsApi({
     http.delete("/api/receipts/:id", ({ params }) => {
       const index = receipts.findIndex((r) => r.id === Number(params.id));
       if (index < 0) return new HttpResponse(null, { status: 404 });
+      if (receipts[index].status === "Confirmed") return conflict("A confirmed receipt can't be deleted: it is a Trip now.");
       receipts.splice(index, 1);
       return new HttpResponse(null, { status: 204 });
     }),
+    http.get("/api/receipts/:id", ({ params }) => {
+      const receipt = receipts.find((r) => r.id === Number(params.id));
+      return receipt ? HttpResponse.json(receipt) : new HttpResponse(null, { status: 404 });
+    }),
+    http.get("/api/receipts/:id/proposal", ({ params }) => {
+      const receipt = receipts.find((r) => r.id === Number(params.id));
+      if (!receipt) return new HttpResponse(null, { status: 404 });
+      if (receipt.status !== "Read") return conflict("Only a receipt that has been read can be confirmed.");
+      return HttpResponse.json(proposalFor(receipt, { storeId: headerStores[receipt.id] }));
+    }),
+    http.post("/api/receipts/:id/confirm", async ({ params, request }) => {
+      const receipt = receipts.find((r) => r.id === Number(params.id));
+      if (!receipt) return new HttpResponse(null, { status: 404 });
+      const body = (await request.json()) as ReceiptConfirmation;
+      confirmations.push({ id: receipt.id, body });
+      if (refuseConfirmations)
+        return HttpResponse.json({ status: refuseConfirmations.status, detail: refuseConfirmations.detail }, { status: refuseConfirmations.status });
+      if (receipt.status !== "Read") return conflict("This receipt is already confirmed.");
+      receipt.status = "Confirmed";
+      const storeName = stores.find((x) => x.id === body.storeId)?.name ?? "";
+      const trip: Trip = { id: nextTripId++, storeId: body.storeId, storeName, date: body.date, total: body.total, receiptId: receipt.id };
+      trips.push(trip);
+      return HttpResponse.json(trip, { status: 201 });
+    }),
+    http.get("/api/trips", () =>
+      HttpResponse.json([...trips].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id))),
+    ),
   ];
 
   /** The worker is done with receipt `id`: it was read as `parsed`, or failed with `problem`. */
@@ -104,6 +171,8 @@ export function receiptsApi({
     handlers,
     receipts,
     uploads,
+    confirmations,
+    trips,
     finishReading,
     get listReads() {
       return listReads;

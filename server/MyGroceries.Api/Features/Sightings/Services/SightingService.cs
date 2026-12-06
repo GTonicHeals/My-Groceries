@@ -109,8 +109,11 @@ public sealed class SightingService(IDbContextFactory<AppDbContext> dbFactory, T
 
     private static SightingView View(Sighting s) => new(s, UnitPriceCalculator.Derive(s));
 
-    /// <summary>Validates <paramref name="input"/> and copies it onto the Sighting. The Item and Store must be the account's own.</summary>
-    private static async Task Apply(AppDbContext db, string accountId, Sighting sighting, SightingInput input, CancellationToken ct)
+    /// <summary>
+    /// Validates <paramref name="input"/> and copies it onto the Sighting. The Item and Store must be the account's
+    /// own. Every Sighting written, from the Shelf or from a receipt, goes through here.
+    /// </summary>
+    internal static async Task Apply(AppDbContext db, string accountId, Sighting sighting, SightingInput input, CancellationToken ct)
     {
         if (input.Date is not { } date) throw new SightingException("Date is required.");
         if (!(input.Price > 0)) throw new SightingException("Price must be more than zero.");

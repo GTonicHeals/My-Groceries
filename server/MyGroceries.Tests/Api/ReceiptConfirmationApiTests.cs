@@ -1,0 +1,486 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using FluentAssertions;
+using MyGroceries.Features.Receipts.Domain;
+using MyGroceries.Tests.Infrastructure;
+using static MyGroceries.Tests.Api.ReceiptApiTests;
+
+namespace MyGroceries.Tests.Api;
+
+/// <summary>
+/// A read receipt becomes a Trip: the proposal (<c>GET /api/receipts/{id}/proposal</c>) suggests the Store, date,
+/// total and paid prices; confirming (<c>POST /api/receipts/{id}/confirm</c>) saves the Trip and its Receipt
+/// Sightings in one write, replaces same-day Shelf Sightings and deletes the photo. The Trips are at <c>/api/trips</c>.
+/// </summary>
+[Collection(ApiHostCollection.Name)]
+public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IClassFixture<ApiTestHostFixture>
+{
+    private ApiTestHost Host => fixture.Host;
+
+    private static int Id(JsonElement e) => e.GetProperty("id").GetInt32();
+    private static string? Status(JsonElement e) => e.GetProperty("status").GetString();
+
+    /// <summary>A receipt the (fake) reader has read as <paramref name="parsed"/>.</summary>
+    public static async Task<int> ReadReceiptAsync(ApiTestHost host, HttpClient client, ParsedReceipt parsed, int? proposedStoreId = null)
+    {
+        var photo = ReceiptPhotos.Jpeg();
+        host.Receipts.Reads(photo, parsed);
+        var id = Id(await UploadedAsync(client, photo, proposedStoreId));
+        Status(await ReadOutcomeAsync(client, id)).Should().Be("Read");
+        return id;
+    }
+
+    private static ParsedReceipt ReceiptFrom(string? header, DateOnly? date = null, decimal? total = 8.21m) =>
+        MaxiReceipt() with { Store = new ReceiptStoreHeader(header, null), Date = date ?? new DateOnly(2026, 12, 5), Total = total };
+
+    private static async Task<JsonElement> ProposalAsync(HttpClient client, int receiptId) =>
+        await client.GetFromJsonAsync<JsonElement>($"/api/receipts/{receiptId}/proposal");
+
+    private static int? ProposedStore(JsonElement proposal) =>
+        proposal.GetProperty("storeId").ValueKind == JsonValueKind.Null ? null : proposal.GetProperty("storeId").GetInt32();
+
+    public static object Line(int line, int itemId, decimal price, string? basis = null) => new { line, itemId, price, basis };
+
+    public static Task<HttpResponseMessage> ConfirmAsync(
+        HttpClient client, int receiptId, int storeId, object[] lines, string? date = "2026-12-05", decimal? total = 8.21m) =>
+        client.PostAsJsonAsync($"/api/receipts/{receiptId}/confirm", new { storeId, date, total, lines });
+
+    private static async Task<JsonElement> ConfirmedAsync(
+        HttpClient client, int receiptId, int storeId, object[] lines, string? date = "2026-12-05", decimal? total = 8.21m)
+    {
+        var res = await ConfirmAsync(client, receiptId, storeId, lines, date, total);
+        res.StatusCode.Should().Be(HttpStatusCode.Created, await res.Content.ReadAsStringAsync());
+        return await res.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static async Task<JsonElement> HistoryAsync(HttpClient client, int productId) =>
+        await client.GetFromJsonAsync<JsonElement>($"/api/products/{productId}/sightings");
+
+    private static async Task<int> StoreInChainAsync(HttpClient client, string name, int chainId)
+    {
+        var id = Id(await SightingApiTests.AddStoreAsync(client, name));
+        (await client.PutAsJsonAsync($"/api/stores/{id}", new { name, chainId })).StatusCode.Should().Be(HttpStatusCode.OK);
+        return id;
+    }
+
+    /// <summary>A 1 kg bag of bananas (a Weight Product), for a line priced by weight.</summary>
+    private static async Task<(int ProductId, int ItemId)> BananasAsync(HttpClient client)
+    {
+        var product = Id(await CatalogApiTests.CreateProductAsync(client, "Bananas", "Weight"));
+        var item = Id(await CatalogApiTests.CreateItemAsync(client, product, "Bananas", null, packageSize: 1));
+        return (product, item);
+    }
+
+    // ---- The Store proposal ----
+
+    [Fact]
+    public async Task The_Store_is_proposed_from_a_header_that_names_one_of_my_Stores_ignoring_case()
+    {
+        var client = await Host.SignedInClientAsync();
+        await SightingApiTests.AddStoreAsync(client, "Adonis");
+        var iga = Id(await SightingApiTests.AddStoreAsync(client, "IGA Duchemin"));
+        var gps = Id(await SightingApiTests.AddStoreAsync(client, "Somewhere else"));
+        var receipt = await ReadReceiptAsync(Host, client, ReceiptFrom("iga duchemin"), gps);
+
+        ProposedStore(await ProposalAsync(client, receipt)).Should().Be(iga);
+    }
+
+    [Fact]
+    public async Task The_Store_is_proposed_from_a_header_that_names_a_Chain_with_one_Store()
+    {
+        var client = await Host.SignedInClientAsync();
+        var maxi = Id(await StoreManagementApiTests.AddChainAsync(client, "Maxi"));
+        var laurier = await StoreInChainAsync(client, "Maxi Laurier", maxi);
+        await SightingApiTests.AddStoreAsync(client, "IGA");
+        var receipt = await ReadReceiptAsync(Host, client, ReceiptFrom("MAXI #8712"));
+
+        ProposedStore(await ProposalAsync(client, receipt)).Should().Be(laurier);
+    }
+
+    [Fact]
+    public async Task A_Chain_with_several_Stores_proposes_the_one_picked_from_GPS_at_upload()
+    {
+        var client = await Host.SignedInClientAsync();
+        var maxi = Id(await StoreManagementApiTests.AddChainAsync(client, "Maxi"));
+        await StoreInChainAsync(client, "Maxi Laurier", maxi);
+        var rachel = await StoreInChainAsync(client, "Maxi Rachel", maxi);
+        var receipt = await ReadReceiptAsync(Host, client, ReceiptFrom("MAXI #8712"), rachel);
+
+        ProposedStore(await ProposalAsync(client, receipt)).Should().Be(rachel);
+    }
+
+    [Fact]
+    public async Task A_Chain_with_several_Stores_and_no_Store_of_it_from_GPS_leaves_the_choice_to_the_user()
+    {
+        var client = await Host.SignedInClientAsync();
+        var maxi = Id(await StoreManagementApiTests.AddChainAsync(client, "Maxi"));
+        await StoreInChainAsync(client, "Maxi Laurier", maxi);
+        await StoreInChainAsync(client, "Maxi Rachel", maxi);
+        var iga = Id(await SightingApiTests.AddStoreAsync(client, "IGA"));
+        var receipt = await ReadReceiptAsync(Host, client, ReceiptFrom("MAXI #8712"), iga);
+
+        ProposedStore(await ProposalAsync(client, receipt)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_header_that_names_no_Store_or_Chain_falls_back_to_the_Store_picked_from_GPS()
+    {
+        var client = await Host.SignedInClientAsync();
+        var gps = Id(await SightingApiTests.AddStoreAsync(client, "Marché Jean-Talon"));
+        var unreadable = await ReadReceiptAsync(Host, client, ReceiptFrom(null), gps);
+        var unknown = await ReadReceiptAsync(Host, client, ReceiptFrom("SUPER C"), gps);
+        var neither = await ReadReceiptAsync(Host, client, ReceiptFrom("SUPER C"));
+
+        ProposedStore(await ProposalAsync(client, unreadable)).Should().Be(gps);
+        ProposedStore(await ProposalAsync(client, unknown)).Should().Be(gps);
+        ProposedStore(await ProposalAsync(client, neither)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task The_proposal_gives_the_receipt_date_and_total_and_each_lines_price_paid_per_unit()
+    {
+        var client = await Host.SignedInClientAsync();
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt() with
+        {
+            Lines =
+            [
+                .. MaxiReceipt().Lines,
+                new ReceiptLine("YOGOURT 4X100G", 3m, 7.47m, new ReceiptAdjustment(ReceiptAdjustmentKind.Discount, "RABAIS", -1.50m)),
+                new ReceiptLine("SAC", null, null, null),
+            ],
+        });
+
+        var proposal = await ProposalAsync(client, receipt);
+
+        proposal.GetProperty("date").GetString().Should().Be("2026-12-05");
+        proposal.GetProperty("total").GetDecimal().Should().Be(8.21m);
+        var lines = proposal.GetProperty("lines").EnumerateArray().ToList();
+        lines.Select(l => l.GetProperty("text").GetString()).Should().Equal("NATRL 2% 2L", "BANANES", "YOGOURT 4X100G", "SAC");
+        // Milk: 5.49 less the 0.50 member price. Bananas: 2.15 for 1.234 kg. Yogurt: (7.47 - 1.50) / 3.
+        lines[0].GetProperty("price").GetDecimal().Should().Be(4.99m);
+        lines[1].GetProperty("price").GetDecimal().Should().Be(1.74m);
+        lines[2].GetProperty("price").GetDecimal().Should().Be(1.99m);
+        lines[3].GetProperty("price").ValueKind.Should().Be(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task Only_a_read_receipt_has_a_proposal()
+    {
+        var client = await Host.SignedInClientAsync();
+        var photo = ReceiptPhotos.Jpeg();
+        Host.Receipts.Fails(photo);
+        var failed = Id(await UploadedAsync(client, photo));
+        await ReadOutcomeAsync(client, failed);
+
+        (await client.GetAsync($"/api/receipts/{failed}/proposal")).StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.GetAsync("/api/receipts/987654/proposal")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    // ---- Confirmation ----
+
+    [Fact]
+    public async Task Confirming_creates_the_Trip_and_Receipt_Sightings_at_the_price_paid_and_marks_the_receipt_Confirmed()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (milkProduct, milk, store) = await SightingApiTests.SetUpAsync(client);
+        var (bananaProduct, bananas) = await BananasAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+
+        var trip = await ConfirmedAsync(client, receipt, store, [Line(0, milk, 4.99m), Line(1, bananas, 1.74m, "Kg")]);
+
+        trip.GetProperty("storeId").GetInt32().Should().Be(store);
+        trip.GetProperty("storeName").GetString().Should().Be("Maxi Laurier");
+        trip.GetProperty("date").GetString().Should().Be("2026-12-05");
+        trip.GetProperty("total").GetDecimal().Should().Be(8.21m);
+        trip.GetProperty("receiptId").GetInt32().Should().Be(receipt);
+        Status(await client.GetFromJsonAsync<JsonElement>($"/api/receipts/{receipt}")).Should().Be("Confirmed");
+
+        var milkSighting = (await HistoryAsync(client, milkProduct)).EnumerateArray().Single();
+        milkSighting.GetProperty("source").GetString().Should().Be("Receipt");
+        milkSighting.GetProperty("price").GetDecimal().Should().Be(4.99m);
+        milkSighting.GetProperty("basis").GetString().Should().Be("Package");
+        milkSighting.GetProperty("date").GetString().Should().Be("2026-12-05");
+        milkSighting.GetProperty("storeId").GetInt32().Should().Be(store);
+        milkSighting.GetProperty("isSpecial").GetBoolean().Should().BeFalse();
+        milkSighting.GetProperty("unitPrice").GetDecimal().Should().Be(2.495m);
+        var bananaSighting = (await HistoryAsync(client, bananaProduct)).EnumerateArray().Single();
+        bananaSighting.GetProperty("basis").GetString().Should().Be("Kg");
+        bananaSighting.GetProperty("unitPrice").GetDecimal().Should().Be(1.74m);
+    }
+
+    [Fact]
+    public async Task Confirming_deletes_the_receipt_photo()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (_, _, store) = await SightingApiTests.SetUpAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+        (await client.GetAsync($"/api/receipts/{receipt}/photo")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await ConfirmedAsync(client, receipt, store, []);
+
+        (await client.GetAsync($"/api/receipts/{receipt}/photo")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Skipped_lines_create_nothing()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (milkProduct, milk, store) = await SightingApiTests.SetUpAsync(client);
+        var (bananaProduct, _) = await BananasAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+
+        await ConfirmedAsync(client, receipt, store, [Line(0, milk, 4.99m)]);
+
+        (await HistoryAsync(client, milkProduct)).GetArrayLength().Should().Be(1);
+        (await HistoryAsync(client, bananaProduct)).GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task Nothing_is_saved_before_confirmation()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (milkProduct, _, _) = await SightingApiTests.SetUpAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+
+        await ProposalAsync(client, receipt);
+
+        (await HistoryAsync(client, milkProduct)).GetArrayLength().Should().Be(0);
+        (await client.GetFromJsonAsync<JsonElement>("/api/trips")).GetArrayLength().Should().Be(0);
+    }
+
+    [Fact]
+    public async Task The_Store_and_date_confirmed_are_the_users_whatever_the_receipt_says()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (milkProduct, milk, _) = await SightingApiTests.SetUpAsync(client);
+        var iga = Id(await SightingApiTests.AddStoreAsync(client, "IGA"));
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+
+        var trip = await ConfirmedAsync(client, receipt, iga, [Line(0, milk, 4.99m)], date: "2026-12-04");
+
+        trip.GetProperty("storeName").GetString().Should().Be("IGA");
+        trip.GetProperty("date").GetString().Should().Be("2026-12-04");
+        var sighting = (await HistoryAsync(client, milkProduct)).EnumerateArray().Single();
+        sighting.GetProperty("storeName").GetString().Should().Be("IGA");
+        sighting.GetProperty("date").GetString().Should().Be("2026-12-04");
+    }
+
+    [Fact]
+    public async Task A_Receipt_Sighting_replaces_my_Shelf_Sightings_of_the_same_Item_at_the_same_Store_that_day_only()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (milkProduct, milk, store) = await SightingApiTests.SetUpAsync(client);
+        var other = Id(await CatalogApiTests.CreateItemAsync(client, milkProduct, "Québon 2% 2 L", "Québon"));
+        var iga = Id(await SightingApiTests.AddStoreAsync(client, "IGA"));
+        await SightingApiTests.RecordAsync(client, SightingApiTests.Body(milk, store, 5.49m, "2026-12-05"));   // replaced
+        await SightingApiTests.RecordAsync(client, SightingApiTests.Body(milk, store, 5.29m, "2026-12-04"));   // another day
+        await SightingApiTests.RecordAsync(client, SightingApiTests.Body(milk, iga, 5.19m, "2026-12-05"));     // another Store
+        await SightingApiTests.RecordAsync(client, SightingApiTests.Body(other, store, 4.79m, "2026-12-05"));  // another Item
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+
+        await ConfirmedAsync(client, receipt, store, [Line(0, milk, 4.99m)]);
+
+        (await HistoryAsync(client, milkProduct)).EnumerateArray()
+            .Select(s => (s.GetProperty("itemId").GetInt32(), s.GetProperty("storeId").GetInt32(), s.GetProperty("date").GetString(),
+                s.GetProperty("price").GetDecimal(), s.GetProperty("source").GetString()))
+            .Should().BeEquivalentTo([
+                (milk, store, "2026-12-05", 4.99m, "Receipt"),
+                (milk, iga, "2026-12-05", 5.19m, "Shelf"),
+                (other, store, "2026-12-05", 4.79m, "Shelf"),
+                (milk, store, "2026-12-04", 5.29m, "Shelf"),
+            ]);
+    }
+
+    [Fact]
+    public async Task An_old_receipt_gives_history_and_cut_offs_dated_from_the_receipt()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (product, item, store) = await SightingApiTests.SetUpAsync(client, "Weight", 1);
+        var bought = DateOnly.FromDateTime(Host.Clock.Now.UtcDateTime).AddDays(-60);
+        var date = bought.ToString("yyyy-MM-dd");
+        var receipt = await ReadReceiptAsync(Host, client, ReceiptFrom("MAXI", bought));
+
+        await ConfirmedAsync(client, receipt, store, [Line(0, item, 3m), Line(1, item, 4m)], date);
+
+        (await HistoryAsync(client, product)).EnumerateArray().Select(s => s.GetProperty("date").GetString())
+            .Should().Equal(date, date);
+        var cutOffs = await client.GetFromJsonAsync<JsonElement>($"/api/products/{product}/cut-offs");
+        cutOffs.GetProperty("sightingCount").GetInt32().Should().Be(2);
+        cutOffs.GetProperty("bestPriceAtOrBelow").GetDecimal().Should().Be(3m);
+        cutOffs.GetProperty("bestPriceSeenAt").GetProperty("date").GetString().Should().Be(date);
+    }
+
+    [Fact]
+    public async Task The_Trip_total_is_the_one_confirmed_and_Trips_are_listed_newest_first()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (_, _, store) = await SightingApiTests.SetUpAsync(client);
+        var iga = Id(await SightingApiTests.AddStoreAsync(client, "IGA"));
+        var older = await ReadReceiptAsync(Host, client, ReceiptFrom("MAXI", new DateOnly(2026, 11, 20), total: 42.10m));
+        var newer = await ReadReceiptAsync(Host, client, ReceiptFrom("IGA", new DateOnly(2026, 12, 1), total: 12.00m));
+
+        await ConfirmedAsync(client, newer, iga, [], "2026-12-01", 12.50m);
+        await ConfirmedAsync(client, older, store, [], "2026-11-20", 42.10m);
+
+        var trips = await client.GetFromJsonAsync<JsonElement>("/api/trips");
+        trips.EnumerateArray()
+            .Select(t => (t.GetProperty("storeName").GetString(), t.GetProperty("date").GetString(), t.GetProperty("total").GetDecimal(),
+                t.GetProperty("receiptId").GetInt32()))
+            .Should().Equal(("IGA", "2026-12-01", 12.50m, newer), ("Maxi Laurier", "2026-11-20", 42.10m, older));
+    }
+
+    [Fact]
+    public async Task A_receipt_is_confirmed_only_once()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (milkProduct, milk, store) = await SightingApiTests.SetUpAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+        await ConfirmedAsync(client, receipt, store, [Line(0, milk, 4.99m)]);
+
+        var again = await ConfirmAsync(client, receipt, store, [Line(0, milk, 4.99m)]);
+
+        again.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await Problem(again)).Should().Contain("already confirmed");
+        (await HistoryAsync(client, milkProduct)).GetArrayLength().Should().Be(1);
+        (await client.GetFromJsonAsync<JsonElement>("/api/trips")).GetArrayLength().Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_receipt_that_was_not_read_cannot_be_confirmed()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (_, _, store) = await SightingApiTests.SetUpAsync(client);
+        var photo = ReceiptPhotos.Jpeg();
+        Host.Receipts.Fails(photo);
+        var failed = Id(await UploadedAsync(client, photo));
+        await ReadOutcomeAsync(client, failed);
+
+        var res = await ConfirmAsync(client, failed, store, []);
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await client.GetFromJsonAsync<JsonElement>("/api/trips")).GetArrayLength().Should().Be(0);
+        (await ConfirmAsync(client, 987654, store, [])).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("no date")]
+    [InlineData("no total")]
+    [InlineData("negative total")]
+    [InlineData("no such line")]
+    [InlineData("a line twice")]
+    [InlineData("zero price")]
+    [InlineData("basis that does not fit")]
+    [InlineData("unknown Item")]
+    [InlineData("unknown Store")]
+    public async Task A_confirmation_that_does_not_add_up_is_refused_and_saves_nothing(string problem)
+    {
+        var client = await Host.SignedInClientAsync();
+        var (milkProduct, milk, store) = await SightingApiTests.SetUpAsync(client);
+        await SightingApiTests.RecordAsync(client, SightingApiTests.Body(milk, store, 5.49m, "2026-12-05"));
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+        var good = Line(0, milk, 4.99m);
+
+        var res = problem switch
+        {
+            "no date" => await ConfirmAsync(client, receipt, store, [good], date: null),
+            "no total" => await ConfirmAsync(client, receipt, store, [good], total: null),
+            "negative total" => await ConfirmAsync(client, receipt, store, [good], total: -1m),
+            "no such line" => await ConfirmAsync(client, receipt, store, [good, Line(2, milk, 1m)]),
+            "a line twice" => await ConfirmAsync(client, receipt, store, [good, Line(0, milk, 1m)]),
+            "zero price" => await ConfirmAsync(client, receipt, store, [Line(0, milk, 0m)]),
+            "basis that does not fit" => await ConfirmAsync(client, receipt, store, [Line(0, milk, 4.99m, "Kg")]),
+            "unknown Item" => await ConfirmAsync(client, receipt, store, [good, Line(1, 987654, 1m)]),
+            _ => await ConfirmAsync(client, receipt, 987654, [good]),
+        };
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest, await res.Content.ReadAsStringAsync());
+        Status(await client.GetFromJsonAsync<JsonElement>($"/api/receipts/{receipt}")).Should().Be("Read");
+        (await client.GetFromJsonAsync<JsonElement>("/api/trips")).GetArrayLength().Should().Be(0);
+        (await HistoryAsync(client, milkProduct)).EnumerateArray().Select(s => s.GetProperty("source").GetString()).Should().Equal("Shelf");
+        (await client.GetAsync($"/api/receipts/{receipt}/photo")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    // ---- What a confirmed receipt changes elsewhere ----
+
+    [Fact]
+    public async Task A_confirmed_receipt_cannot_be_deleted()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (_, _, store) = await SightingApiTests.SetUpAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+        await ConfirmedAsync(client, receipt, store, []);
+
+        var res = await client.DeleteAsync($"/api/receipts/{receipt}");
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        Status(await client.GetFromJsonAsync<JsonElement>($"/api/receipts/{receipt}")).Should().Be("Confirmed");
+    }
+
+    [Fact]
+    public async Task A_Store_with_Trips_cannot_be_removed()
+    {
+        var client = await Host.SignedInClientAsync();
+        var store = Id(await SightingApiTests.AddStoreAsync(client, "Maxi Laurier"));
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+        await ConfirmedAsync(client, receipt, store, []);
+
+        var res = await client.DeleteAsync($"/api/stores/{store}");
+
+        res.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await Problem(res)).Should().Contain("1 Trip").And.Contain("cannot be removed");
+        (await client.GetFromJsonAsync<JsonElement>("/api/stores")).EnumerateArray().Select(Id).Should().Contain(store);
+    }
+
+    // ---- The photo ----
+
+    [Fact]
+    public async Task The_photo_is_served_as_its_own_type_only()
+    {
+        var client = await Host.SignedInClientAsync();
+        var id = Id(await UploadedAsync(client, ReceiptPhotos.Jpeg()));
+
+        var res = await client.GetAsync($"/api/receipts/{id}/photo");
+
+        res.Headers.GetValues("X-Content-Type-Options").Should().Equal("nosniff");
+    }
+
+    [Fact]
+    public async Task A_photo_that_cannot_be_deleted_does_not_fail_deleting_the_receipt()
+    {
+        var client = await Host.SignedInClientAsync();
+        var photo = ReceiptPhotos.Jpeg();
+        Host.Receipts.Fails(photo);
+        var id = Id(await UploadedAsync(client, photo));
+        await ReadOutcomeAsync(client, id);
+        await MakePhotoUndeletableAsync(client, id);
+
+        (await client.DeleteAsync($"/api/receipts/{id}")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await client.GetAsync($"/api/receipts/{id}")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_photo_that_cannot_be_deleted_does_not_fail_the_confirmation()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (milkProduct, milk, store) = await SightingApiTests.SetUpAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, MaxiReceipt());
+        await MakePhotoUndeletableAsync(client, receipt);
+
+        await ConfirmedAsync(client, receipt, store, [Line(0, milk, 4.99m)]);
+
+        Status(await client.GetFromJsonAsync<JsonElement>($"/api/receipts/{receipt}")).Should().Be("Confirmed");
+        (await HistoryAsync(client, milkProduct)).GetArrayLength().Should().Be(1);
+    }
+
+    /// <summary>Puts a folder where the receipt's photo file is, so deleting the photo fails.</summary>
+    private async Task MakePhotoUndeletableAsync(HttpClient client, int receiptId)
+    {
+        var account = (await client.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("id").GetString()!;
+        var path = Path.Combine(Host.ContentRoot, "App_Data", "receipts", account, $"{receiptId}.jpg");
+        File.Exists(path).Should().BeTrue();
+        File.Delete(path);
+        Directory.CreateDirectory(path);
+    }
+}

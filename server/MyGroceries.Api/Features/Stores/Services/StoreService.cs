@@ -65,7 +65,8 @@ public sealed class StoreService(IDbContextFactory<AppDbContext> dbFactory)
     }
 
     /// <summary>
-    /// Removes a Store, unless it has Sightings (409), so a Verdict's "seen cheapest at" never names a missing Store.
+    /// Removes a Store, unless it has Sightings or Trips (409), so a Verdict's "seen cheapest at" or a Trip never
+    /// names a missing Store.
     /// False when it is not the account's.
     /// </summary>
     public async Task<bool> DeleteAsync(string accountId, int id, CancellationToken ct = default)
@@ -74,13 +75,19 @@ public sealed class StoreService(IDbContextFactory<AppDbContext> dbFactory)
         var store = await db.Stores.OwnedBy(accountId).FirstOrDefaultAsync(s => s.Id == id, ct);
         if (store is null) return false;
         var sightings = await db.Sightings.OwnedBy(accountId).CountAsync(s => s.StoreId == id, ct);
-        if (sightings > 0)
+        var trips = await db.Trips.OwnedBy(accountId).CountAsync(t => t.StoreId == id, ct);
+        if (sightings > 0 || trips > 0)
+        {
+            var has = string.Join(" and ", new[] { Counted(sightings, "Sighting"), Counted(trips, "Trip") }.Where(c => c is not null));
             throw new StoreConflictException(
-                $"This Store has {sightings} Sighting{(sightings == 1 ? "" : "s")}, so it cannot be removed. Delete or move its Sightings first.");
+                $"This Store has {has}, so it cannot be removed." + (sightings > 0 ? " Delete or move its Sightings first." : ""));
+        }
         db.Stores.Remove(store);
         await db.SaveChangesAsync(ct);
         return true;
     }
+
+    private static string? Counted(int count, string noun) => count == 0 ? null : $"{count} {noun}{(count == 1 ? "" : "s")}";
 
     private static (double Lat, double Lng)? ValidPosition(double? latitude, double? longitude, bool required)
     {

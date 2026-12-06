@@ -6,7 +6,7 @@ namespace MyGroceries.Features.Receipts.Services;
 /// Receipt photos on the app data volume: <c>App_Data/receipts/&lt;account id&gt;/&lt;receipt id&gt;.&lt;ext&gt;</c>.
 /// The file is named by the receipt's server id, never by the name it was uploaded with.
 /// </summary>
-public sealed class ReceiptPhotoStore(IHostEnvironment environment)
+public sealed class ReceiptPhotoStore(IHostEnvironment environment, ILogger<ReceiptPhotoStore> logger)
 {
     private string Root => Path.Combine(environment.ContentRootPath, "App_Data", "receipts");
 
@@ -36,5 +36,19 @@ public sealed class ReceiptPhotoStore(IHostEnvironment environment)
         return File.Exists(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read) : null;
     }
 
-    public void Delete(Receipt receipt) => File.Delete(PathOf(receipt));
+    /// <summary>
+    /// Deletes the photo, once the receipt no longer needs it (deleted or confirmed). A failure is logged, never
+    /// thrown: what the user did is already saved, and a leftover file is only a host's housekeeping.
+    /// </summary>
+    public void Delete(Receipt receipt)
+    {
+        try
+        {
+            File.Delete(PathOf(receipt));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            logger.LogWarning(ex, "Could not delete the photo of receipt {ReceiptId}.", receipt.Id);
+        }
+    }
 }

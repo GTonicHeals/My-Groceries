@@ -54,5 +54,8 @@ public class Sighting : IAccountOwned
     /// <summary>The "regular price" the tag claims, in the same basis as <see cref="Price"/>. Never decides the Verdict.</summary>
     public decimal? ClaimedRegularPrice { get; set; }
     public SightingSource Source { get; set; }
+
+    /// <summary>The Trip whose receipt this Sighting was read from; null for a Shelf Sighting.</summary>
+    public int? TripId { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
 }

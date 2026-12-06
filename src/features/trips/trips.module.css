@@ -1,0 +1,9 @@
+/* A Trip in the list: Store and date, then the total. */
+.trip {
+  display: grid;
+}
+
+.total {
+  font-weight: 700;
+  white-space: nowrap;
+}

@@ -145,6 +145,8 @@ builder.Services.AddHttpClient<IReceiptReader, OllamaReceiptReader>(c =>
 builder.Services.AddSingleton<ReceiptPhotoStore>();
 builder.Services.AddSingleton<ReceiptQueue>();
 builder.Services.AddScoped<ReceiptService>();
+builder.Services.AddScoped<ReceiptConfirmationService>();
+builder.Services.AddScoped<MyGroceries.Features.Trips.Services.TripService>();
 builder.Services.AddHostedService<ReceiptReadingWorker>();
 
 // Bound at startup, so a misspelt Registration:Mode stops the app instead of failing the first sign-in page.

@@ -4,7 +4,8 @@ import { api } from "./client";
 import { CUT_OFFS } from "./cutOffs";
 import type { Sighting, SightingInput } from "./types";
 
-const SIGHTINGS = ["sightings"] as const;
+/** Every price-history query. */
+export const SIGHTINGS = ["sightings"] as const;
 
 /** A Product's Sightings, newest first, each with its Unit price. */
 export function useProductSightings(productId: number) {

@@ -1,0 +1,169 @@
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using MyGroceries.Data;
+using MyGroceries.Features.Receipts.Domain;
+using MyGroceries.Features.Sightings.Domain;
+using MyGroceries.Features.Sightings.Services;
+using MyGroceries.Features.Stores.Domain;
+using MyGroceries.Features.Trips.Domain;
+
+namespace MyGroceries.Features.Receipts.Services;
+
+/// <summary>
+/// What the app suggests for confirming a read receipt: the Store (<see cref="ReceiptConfirmationService.ProposeStore"/>),
+/// the receipt's date and total, and each line with the price paid per unit. Nothing is saved until confirmed.
+/// </summary>
+public sealed record ReceiptProposal(int? StoreId, DateOnly? Date, decimal? Total, IReadOnlyList<ProposedLine> Lines);
+
+/// <summary>
+/// One receipt line as printed, with <c>Price</c>: what was paid for one, the line's price after its discount or
+/// member-price adjustment divided by the quantity, to the cent. Null when the line's price was not read.
+/// </summary>
+public sealed record ProposedLine(string Text, decimal? Quantity, decimal? Price);
+
+/// <summary>
+/// A line the user matched to an Item: <c>Line</c> is its position on the receipt, <c>Price</c> what was paid,
+/// per <c>Basis</c> (a package, or a weight or volume unit for a weighed line).
+/// </summary>
+public sealed record MatchedLine(int Line, int ItemId, decimal Price, PriceBasis Basis);
+
+/// <summary>What the user confirms: the Store, the date, the total with taxes, and the lines matched (the rest are skipped).</summary>
+public sealed record ReceiptConfirmation(int StoreId, DateOnly? Date, decimal? Total, IReadOnlyList<MatchedLine> Lines);
+
+/// <summary>
+/// Turns one account's read receipt into a Trip. Proposing saves nothing; confirming is one write: the Trip, a
+/// <c>Receipt</c> Sighting per matched line, the removal of the account's <c>Shelf</c> Sightings of those Items at
+/// that Store that day (bought, so not counted twice), and the receipt marked <c>Confirmed</c>. The photo is
+/// deleted afterwards.
+/// </summary>
+public sealed class ReceiptConfirmationService(
+    IDbContextFactory<AppDbContext> dbFactory,
+    ReceiptPhotoStore photos,
+    TimeProvider clock)
+{
+    private const string AlreadyConfirmed = "This receipt is already confirmed.";
+
+    /// <summary>The proposal for a read receipt; null when it is not the account's. Refuses (409) any other receipt.</summary>
+    public async Task<ReceiptProposal?> ProposeAsync(string accountId, int id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var receipt = await db.Receipts.AsNoTracking().OwnedBy(accountId).FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (receipt is null) return null;
+        var parsed = Confirmable(receipt);
+        var stores = await db.Stores.AsNoTracking().OwnedBy(accountId).ToListAsync(ct);
+        var chains = await db.Chains.AsNoTracking().OwnedBy(accountId).ToListAsync(ct);
+        return new ReceiptProposal(
+            ProposeStore(parsed.Store.Name, stores, chains, receipt.ProposedStoreId),
+            parsed.Date,
+            parsed.Total,
+            parsed.Lines.Select(l => new ProposedLine(l.Text, l.Quantity, PaidPerUnit(l))).ToList());
+    }
+
+    /// <summary>
+    /// The Store a receipt's header names. A Store whose name the header holds (as whole words, ignoring case) comes
+    /// first; then the Stores of a Chain the header names. One candidate is proposed; among several, the Store
+    /// picked from GPS at upload when it is one of them; otherwise the user picks (null). A header naming no
+    /// Store or Chain falls back to the Store picked from GPS.
+    /// </summary>
+    private static int? ProposeStore(string? header, List<Store> stores, List<Chain> chains, int? fromGps)
+    {
+        if (string.IsNullOrWhiteSpace(header)) return fromGps;
+
+        var byName = stores.Where(s => Names(header, s.Name)).ToList();
+        if (Pick(byName, fromGps) is { } named) return named;
+
+        var chainIds = chains.Where(c => Names(header, c.Name)).Select(c => c.Id).ToHashSet();
+        var byChain = stores.Where(s => s.ChainId is { } chainId && chainIds.Contains(chainId)).ToList();
+        if (Pick(byChain, fromGps) is { } chained) return chained;
+
+        return byName.Count == 0 && byChain.Count == 0 ? fromGps : null;
+    }
+
+    private static int? Pick(List<Store> candidates, int? fromGps) =>
+        candidates.Count == 1 ? candidates[0].Id
+        : candidates.Any(s => s.Id == fromGps) ? fromGps
+        : null;
+
+    /// <summary>Whether the header holds <paramref name="name"/> as whole words, ignoring case ("MAXI #8712" names "Maxi").</summary>
+    private static bool Names(string header, string name) =>
+        name.Trim().Length > 0 &&
+        Regex.IsMatch(header, $@"(?<!\w){Regex.Escape(name.Trim())}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    private static decimal? PaidPerUnit(ReceiptLine line)
+    {
+        if (line.Price is not { } price) return null;
+        var quantity = line.Quantity is { } q && q > 0 ? q : 1m;
+        var paid = Math.Round((price + (line.Adjustment?.Amount ?? 0m)) / quantity, 2, MidpointRounding.AwayFromZero);
+        return paid > 0 ? paid : null;
+    }
+
+    /// <summary>
+    /// Confirms a read receipt into a Trip, in one transaction. Null when the receipt is not the account's.
+    /// Refuses (400, nothing saved) a missing date or total, a line not on the receipt or matched twice, and an
+    /// Item, Store, price or basis a Sighting would refuse; refuses (409) a receipt that is not <c>Read</c>,
+    /// including one already confirmed.
+    /// </summary>
+    public async Task<Trip?> ConfirmAsync(string accountId, int id, ReceiptConfirmation confirmation, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var receipt = await db.Receipts.AsNoTracking().OwnedBy(accountId).FirstOrDefaultAsync(r => r.Id == id, ct);
+        if (receipt is null) return null;
+        var parsed = Confirmable(receipt);
+
+        if (confirmation.Date is not { } date) throw new ReceiptException("Date is required.");
+        if (confirmation.Total is not { } total) throw new ReceiptException("Total is required.");
+        if (total < 0) throw new ReceiptException("Total can't be less than zero.");
+        if (total > Trip.MaxTotal) throw new ReceiptException($"Total is at most {Trip.MaxTotal:0}.");
+        var lines = confirmation.Lines ?? [];
+        if (lines.Any(l => l.Line < 0 || l.Line >= parsed.Lines.Count)) throw new ReceiptException("A matched line is not on this receipt.");
+        if (lines.Select(l => l.Line).Distinct().Count() != lines.Count) throw new ReceiptException("A line can be matched to one Item only.");
+        var store = await db.Stores.OwnedBy(accountId).FirstOrDefaultAsync(s => s.Id == confirmation.StoreId, ct)
+                    ?? throw new ReceiptException("Store not found.");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        // Claims the receipt: of two confirmations at once, only one finds it still Read.
+        var claimed = await db.Receipts.OwnedBy(accountId)
+            .Where(r => r.Id == id && r.Status == ReceiptStatus.Read)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, ReceiptStatus.Confirmed), ct);
+        if (claimed == 0) throw new ReceiptConflictException(AlreadyConfirmed);
+
+        var trip = new Trip { AccountId = accountId, Store = store, StoreId = store.Id, Date = date, Total = total, ReceiptId = id };
+        db.Trips.Add(trip);
+        await db.SaveChangesAsync(ct);
+
+        var now = clock.GetUtcNow();
+        foreach (var line in lines)
+        {
+            var sighting = new Sighting
+            {
+                Id = Guid.NewGuid(),
+                AccountId = accountId,
+                Source = SightingSource.Receipt,
+                CreatedAt = now,
+                TripId = trip.Id,
+            };
+            await SightingService.Apply(db, accountId, sighting, new SightingInput(line.ItemId, store.Id, date, line.Price, false, line.Basis), ct);
+            db.Sightings.Add(sighting);
+        }
+
+        var bought = lines.Select(l => l.ItemId).Distinct().ToList();
+        var replaced = await db.Sightings.OwnedBy(accountId)
+            .Where(s => s.Source == SightingSource.Shelf && s.StoreId == store.Id && s.Date == date && bought.Contains(s.ItemId))
+            .ToListAsync(ct);
+        db.Sightings.RemoveRange(replaced);
+
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+
+        photos.Delete(receipt);
+        return trip;
+    }
+
+    /// <summary>What was read off the receipt, when it can be confirmed; otherwise refuses (409).</summary>
+    private static ParsedReceipt Confirmable(Receipt receipt) => receipt.Status switch
+    {
+        ReceiptStatus.Read => ReceiptService.Parsed(receipt) ?? throw new InvalidOperationException($"Read receipt {receipt.Id} has nothing read."),
+        ReceiptStatus.Confirmed => throw new ReceiptConflictException(AlreadyConfirmed),
+        _ => throw new ReceiptConflictException("Only a receipt that has been read can be confirmed."),
+    };
+}

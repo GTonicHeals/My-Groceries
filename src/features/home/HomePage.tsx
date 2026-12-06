@@ -45,6 +45,9 @@ export function HomePage() {
         </p>
       )}
       <p>
+        <Link to="/trips">Trips</Link>
+      </p>
+      <p>
         <Link to="/stores">Stores</Link>
       </p>
       <p>

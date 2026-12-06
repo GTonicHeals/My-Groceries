@@ -53,6 +53,7 @@ public sealed class ApiTestHost : IDisposable
         _ownsDir = ownsDir;
         var contentRoot = Path.Combine(_dir, "content");
         Directory.CreateDirectory(contentRoot);
+        ContentRoot = contentRoot;
         WebRoot = Path.Combine(_dir, "wwwroot");
         Directory.CreateDirectory(WebRoot);
         var dbPath = Path.Combine(_dir, "api.db");
@@ -113,6 +114,9 @@ public sealed class ApiTestHost : IDisposable
 
     /// <summary>The app's services (for inspecting what the app registered, such as its routes).</summary>
     public IServiceProvider Services => _factory.Services;
+
+    /// <summary>The app's content root, where it keeps its files (such as receipt photos under App_Data).</summary>
+    public string ContentRoot { get; }
 
     /// <summary>The app's web root (empty: the client is not built). Write an index.html here to serve one.</summary>
     public string WebRoot { get; }

@@ -5,6 +5,7 @@ using MyGroceries.Features.Receipts.Domain;
 using MyGroceries.Features.Sightings.Domain;
 using MyGroceries.Features.Settings.Domain;
 using MyGroceries.Features.Stores.Domain;
+using MyGroceries.Features.Trips.Domain;
 
 namespace MyGroceries.Data;
 
@@ -19,6 +20,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Sighting> Sightings => Set<Sighting>();
     public DbSet<Receipt> Receipts => Set<Receipt>();
     public DbSet<ReceiptDailyCount> ReceiptDailyCounts => Set<ReceiptDailyCount>();
+    public DbSet<Trip> Trips => Set<Trip>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -77,6 +79,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasOne(x => x.Store).WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.NoAction);
             e.HasIndex(x => x.ItemId);
             e.HasIndex(x => x.StoreId);
+            e.HasOne<Trip>().WithMany().HasForeignKey(x => x.TripId).OnDelete(DeleteBehavior.NoAction);
         });
 
         builder.Entity<Receipt>(e =>
@@ -91,6 +94,15 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         });
 
         builder.Entity<ReceiptDailyCount>(e => e.HasKey(x => new { x.AccountId, x.Day }));
+
+        builder.Entity<Trip>(e =>
+        {
+            // A Store with Trips cannot be removed (the service refuses first).
+            e.HasOne(x => x.Store).WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.NoAction);
+            // One Trip per receipt; a confirmed receipt cannot be deleted.
+            e.HasOne<Receipt>().WithOne().HasForeignKey<Trip>(x => x.ReceiptId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => new { x.AccountId, x.Date });
+        });
 
         ApplyAccountOwnership(builder);
     }

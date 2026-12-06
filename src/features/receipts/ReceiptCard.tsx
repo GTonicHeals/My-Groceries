@@ -1,4 +1,5 @@
 import { useId, useState } from "react";
+import { Link } from "react-router";
 import { errorText } from "../../api/client";
 import { useDeleteReceipt, useTryReceiptAgain } from "../../api/receipts";
 import type { ParsedReceipt, Receipt, ReceiptStatus } from "../../api/types";
@@ -11,6 +12,7 @@ const STATUS_TEXT: Record<ReceiptStatus, string> = {
   Queued: "Waiting to be read…",
   Read: "Read",
   Failed: "Couldn't be read",
+  Confirmed: "Confirmed",
 };
 
 const quantity = new Intl.NumberFormat("en", { maximumFractionDigits: 3, useGrouping: false });
@@ -38,16 +40,24 @@ export function ReceiptCard({ receipt }: { receipt: Receipt }) {
         </p>
       )}
       {receipt.parsed && <ReadResult parsed={receipt.parsed} />}
-      <div className={c.actions}>
-        {receipt.status === "Failed" && (
-          <button type="button" className={c.primary} disabled={tryAgain.isPending} onClick={() => tryAgain.mutate(receipt.id)}>
-            Try again
+      {/* A confirmed receipt is a Trip now: nothing left to do with it. */}
+      {receipt.status !== "Confirmed" && (
+        <div className={c.actions}>
+          {receipt.status === "Read" && (
+            <Link to={`/receipts/${receipt.id}/confirm`} className={c.primary}>
+              Confirm
+            </Link>
+          )}
+          {receipt.status === "Failed" && (
+            <button type="button" className={c.primary} disabled={tryAgain.isPending} onClick={() => tryAgain.mutate(receipt.id)}>
+              Try again
+            </button>
+          )}
+          <button type="button" className={c.danger} onClick={() => setConfirming(true)}>
+            Delete
           </button>
-        )}
-        <button type="button" className={c.danger} onClick={() => setConfirming(true)}>
-          Delete
-        </button>
-      </div>
+        </div>
+      )}
       {error && (
         <p role="alert" className={c.error}>
           {errorText(error)}

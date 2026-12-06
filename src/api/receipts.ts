@@ -1,6 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, readFromServer } from "./client";
-import type { Receipt } from "./types";
+import { CUT_OFFS } from "./cutOffs";
+import { SIGHTINGS } from "./sightings";
+import { TRIPS } from "./trips";
+import type { Receipt, ReceiptConfirmation, ReceiptProposal, Trip } from "./types";
 
 const RECEIPTS = ["receipts"] as const;
 const AVAILABILITY = ["receipts", "availability"] as const;
@@ -49,6 +52,39 @@ export function useTryReceiptAgain() {
   return useMutation({
     mutationFn: (id: number) => api<Receipt>(`/receipts/${id}/try-again`, { method: "POST" }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: RECEIPTS }),
+  });
+}
+
+/** One receipt. */
+export function useReceipt(id: number) {
+  return useQuery({ queryKey: [...RECEIPTS, id], queryFn: () => readFromServer<Receipt>(`/receipts/${id}`) });
+}
+
+/** What confirming a read receipt would save, to start the confirmation from. Reading it saves nothing. */
+export function useReceiptProposal(id: number, enabled: boolean) {
+  return useQuery({
+    queryKey: [...RECEIPTS, id, "proposal"],
+    queryFn: () => readFromServer<ReceiptProposal>(`/receipts/${id}/proposal`),
+    enabled,
+    // The user's edits start from it: never swap it under them.
+    staleTime: Infinity,
+  });
+}
+
+/**
+ * Confirms a read receipt into a Trip, in one write: the Trip, a Receipt Sighting per matched line (replacing
+ * that day's Shelf Sightings of the Item at the Store), the receipt marked Confirmed and its photo deleted.
+ */
+export function useConfirmReceipt() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, confirmation }: { id: number; confirmation: ReceiptConfirmation }) =>
+      api<Trip>(`/receipts/${id}/confirm`, { method: "POST", body: confirmation }),
+    // New history changes price histories and Verdicts too.
+    onSuccess: () =>
+      Promise.all(
+        [RECEIPTS, TRIPS, SIGHTINGS, CUT_OFFS].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
+      ),
   });
 }
 

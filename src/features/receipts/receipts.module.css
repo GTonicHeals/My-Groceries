@@ -32,7 +32,8 @@
 
 .Queued,
 .Read,
-.Failed {
+.Failed,
+.Confirmed {
   font-size: 0.9rem;
   font-weight: 600;
 }
@@ -47,6 +48,10 @@
 
 .Failed {
   color: var(--danger);
+}
+
+.Confirmed {
+  color: var(--muted);
 }
 
 .read {
@@ -97,4 +102,73 @@
 .total td {
   font-weight: 700;
   border-top: 1px solid var(--border);
+}
+
+/* Confirming a receipt: one fieldset per line, matched to an Item or skipped. */
+.lines {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.line {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.lineText {
+  padding: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.skipped {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-style: italic;
+}
+
+.chosen {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.linePrice {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+}
+
+.results {
+  display: grid;
+  gap: 0.25rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.result {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.result:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }

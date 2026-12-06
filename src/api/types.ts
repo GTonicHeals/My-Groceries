@@ -157,8 +157,8 @@ export interface CutOffs {
   plausibleRange: { low: number; high: number } | null;
 }
 
-/** Where a receipt is: waiting to be read, read, or not readable (try again or retake it). */
-export type ReceiptStatus = "Queued" | "Read" | "Failed";
+/** Where a receipt is: waiting to be read, read, or not readable (try again or retake it); then confirmed into a Trip. */
+export type ReceiptStatus = "Queued" | "Read" | "Failed" | "Confirmed";
 
 /** A discount or member-price line printed under a receipt line; `amount` is negative for money off. */
 export interface ReceiptAdjustment {
@@ -195,4 +195,51 @@ export interface Receipt {
   proposedStoreId: number | null;
   problem: string | null;
   parsed: ParsedReceipt | null;
+}
+
+/** One receipt line to match, with `price`: what was paid for one (after its adjustment, divided by the quantity). */
+export interface ProposedLine {
+  text: string;
+  quantity: number | null;
+  price: number | null;
+}
+
+/**
+ * What confirming a read receipt would save, to start from (nothing is saved yet): the Store proposed from the
+ * header or from GPS at upload (null: the user picks), the receipt's date and total, and its lines.
+ */
+export interface ReceiptProposal {
+  storeId: number | null;
+  /** YYYY-MM-DD. */
+  date: string | null;
+  total: number | null;
+  lines: ProposedLine[];
+}
+
+/** A receipt line matched to an Item: its position on the receipt, the price paid, and what it is per. */
+export interface MatchedLine {
+  line: number;
+  itemId: number;
+  price: number;
+  basis: PriceBasis;
+}
+
+/** What the user confirms. Lines left out are skipped. */
+export interface ReceiptConfirmation {
+  storeId: number;
+  /** YYYY-MM-DD. */
+  date: string;
+  total: number;
+  lines: MatchedLine[];
+}
+
+/** One shopping visit to one Store, from a confirmed receipt. `total` includes taxes. */
+export interface Trip {
+  id: number;
+  storeId: number;
+  storeName: string;
+  /** YYYY-MM-DD. */
+  date: string;
+  total: number;
+  receiptId: number;
 }

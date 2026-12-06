@@ -2,12 +2,16 @@ using MyGroceries.Data;
 
 namespace MyGroceries.Features.Receipts.Domain;
 
-/// <summary>Where a receipt is: waiting to be read, read, or not readable (the user can try again or retake it).</summary>
+/// <summary>
+/// Where a receipt is: waiting to be read, read, or not readable (the user can try again or retake it); once the
+/// user has checked what was read, confirmed into a Trip.
+/// </summary>
 public enum ReceiptStatus
 {
     Queued,
     Read,
     Failed,
+    Confirmed,
 }
 
 /// <summary>
