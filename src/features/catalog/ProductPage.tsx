@@ -13,6 +13,7 @@ import type { Item, Product } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import { SightingHistory } from "../sightings/SightingHistory";
 import { ItemForm } from "./ItemForm";
+import { MoveItem } from "./MoveItem";
 import s from "./catalog.module.css";
 import { baseUnit, formatSize } from "./units";
 
@@ -49,6 +50,8 @@ function ProductDetail({ product }: { product: Product }) {
   // `?edit=<item id>` opens that Item's form, as the link from the phone's "add its conversion" hint does.
   const [params] = useSearchParams();
   const [editingId, setEditingId] = useState<number | null>(() => Number(params.get("edit")) || null);
+  const [movingId, setMovingId] = useState<number | null>(null);
+  const [moved, setMoved] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ kind: "product" } | { kind: "item"; item: Item } | null>(null);
   // A refused delete (the server explains why) or a failed one.
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -100,6 +103,7 @@ function ProductDetail({ product }: { product: Product }) {
 
       <h2 className={s.sectionTitle}>Items</h2>
       {deleteError && <p role="alert" className={s.error}>{deleteError}</p>}
+      {moved && <p role="status" className={s.hint}>{moved}</p>}
       {product.items.length === 0 ? (
         <p className={s.hint}>No Items yet. Add the brands and sizes you buy.</p>
       ) : (
@@ -112,6 +116,18 @@ function ProductDetail({ product }: { product: Product }) {
                   item={item}
                   onSave={(input) => updateItem.mutateAsync({ id: item.id, item: input }).then(() => setEditingId(null))}
                   onCancel={() => setEditingId(null)}
+                />
+              </li>
+            ) : movingId === item.id ? (
+              <li key={item.id} className={s.row}>
+                <MoveItem
+                  item={item}
+                  from={product}
+                  onDone={(to) => {
+                    setMovingId(null);
+                    setMoved(`Moved ${item.name} to ${to.name}.`);
+                  }}
+                  onCancel={() => setMovingId(null)}
                 />
               </li>
             ) : (
@@ -133,6 +149,9 @@ function ProductDetail({ product }: { product: Product }) {
                 <div className={s.actions}>
                   <button type="button" className={s.secondary} aria-label={`Edit ${item.name}`} onClick={() => setEditingId(item.id)}>
                     Edit
+                  </button>
+                  <button type="button" className={s.secondary} aria-label={`Move ${item.name}`} onClick={() => setMovingId(item.id)}>
+                    Move
                   </button>
                   <button
                     type="button"

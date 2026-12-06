@@ -59,6 +59,12 @@ public static partial class ApiEndpoints
                     ? Results.Ok(ItemResponse.From(i))
                     : Results.NotFound()));
 
+        items.MapPost("/{id:int}/move", (int id, MoveItemRequest req, ClaimsPrincipal principal, CatalogService catalog, CancellationToken ct) =>
+            Catalog(async () =>
+                await catalog.MoveItemAsync(AccountId(principal), id, req.ProductId, ct) is { } i
+                    ? Results.Ok(ItemResponse.From(i))
+                    : Results.NotFound()));
+
         items.MapDelete("/{id:int}", (int id, ClaimsPrincipal principal, CatalogService catalog, CancellationToken ct) =>
             Catalog(async () =>
                 await catalog.DeleteItemAsync(AccountId(principal), id, ct) ? Results.NoContent() : Results.NotFound()));

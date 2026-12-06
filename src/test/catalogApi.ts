@@ -101,6 +101,21 @@ export function catalogApi(initial: Product[] = [], { refuseDeleteWith }: { refu
       Object.assign(found.item, (await request.json()) as ItemInput);
       return HttpResponse.json(found.item);
     }),
+    // Like the server: the conversion survives only a move to a Product of the same Measure.
+    http.post("/api/items/:id/move", async ({ request, params }) => {
+      await record(request, `/items/${params.id}/move`);
+      const found = findItem(Number(params.id));
+      const { productId } = (await request.json()) as { productId: number };
+      const target = products.find((p) => p.id === productId);
+      if (!found || !target) return new HttpResponse(null, { status: 404 });
+      if (target.id !== found.product.id) {
+        if (target.measure !== found.product.measure) found.item.conversion = null;
+        found.product.items = found.product.items.filter((i) => i.id !== found.item.id);
+        found.item.productId = target.id;
+        target.items.push(found.item);
+      }
+      return HttpResponse.json(found.item);
+    }),
     http.delete("/api/items/:id", async ({ request, params }) => {
       await record(request, `/items/${params.id}`);
       if (refuseDeleteWith) return refuse();

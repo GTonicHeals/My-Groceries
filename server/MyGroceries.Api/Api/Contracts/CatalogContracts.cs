@@ -26,6 +26,9 @@ public sealed record ProductSummary(int Id, string Name, Measure Measure);
 
 public sealed record CreateProductRequest(string? Name, Measure? Measure);
 
+/// <summary>The Product (of the same account) to move an Item to.</summary>
+public sealed record MoveItemRequest(int ProductId);
+
 /// <summary>Renames a Product. <c>Measure</c> may be omitted; naming a different one is refused.</summary>
 public sealed record RenameProductRequest(string? Name, Measure? Measure);
 

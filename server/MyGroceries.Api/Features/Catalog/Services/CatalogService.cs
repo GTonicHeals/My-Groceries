@@ -119,6 +119,25 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
         return item;
     }
 
+    /// <summary>
+    /// Moves an Item to another of the account's Products; its Sightings follow because they reference the Item.
+    /// The Item keeps its sold-as and size, but its conversion (expressed in the old Product's base unit) is kept
+    /// only when the new Product has the same Measure. Null when the Item or the Product is not found.
+    /// </summary>
+    public async Task<Item?> MoveItemAsync(string accountId, int id, int productId, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var item = await db.Items.OwnedBy(accountId).Include(i => i.Product).SingleOrDefaultAsync(i => i.Id == id, ct);
+        if (item is null) return null;
+        var target = await db.Products.AsNoTracking().OwnedBy(accountId).SingleOrDefaultAsync(p => p.Id == productId, ct);
+        if (target is null) return null;
+        if (target.Id == item.ProductId) return item;
+        if (target.Measure != item.Product.Measure) item.Conversion = null;
+        item.ProductId = target.Id;
+        await db.SaveChangesAsync(ct);
+        return item;
+    }
+
     /// <summary>Deletes an Item. False when it is not found.</summary>
     public async Task<bool> DeleteItemAsync(string accountId, int id, CancellationToken ct = default)
     {

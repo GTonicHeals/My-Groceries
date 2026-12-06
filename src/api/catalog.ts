@@ -44,5 +44,11 @@ export const useAddItem = (productId: number) =>
 export const useUpdateItem = () =>
   useCatalogMutation((v: { id: number; item: ItemInput }) => api<Item>(`/items/${v.id}`, { method: "PUT", body: v.item }));
 
+/** Moves an Item, with its Sightings, to another Product. */
+export const useMoveItem = () =>
+  useCatalogMutation((v: { id: number; productId: number }) =>
+    api<Item>(`/items/${v.id}/move`, { method: "POST", body: { productId: v.productId } }),
+  );
+
 export const useDeleteItem = () =>
   useCatalogMutation((id: number) => api<void>(`/items/${id}`, { method: "DELETE" }));
