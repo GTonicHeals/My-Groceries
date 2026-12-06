@@ -1,5 +1,6 @@
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 import App from "../../App";
 import { catalogApi, itemFixture, productFixture } from "../../test/catalogApi";
@@ -130,6 +131,31 @@ describe("Scan a barcode", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Camera access was denied");
     await userEvent.type(screen.getByLabelText("Barcode"), BARCODE);
     await userEvent.click(screen.getByRole("button", { name: "Look up" }));
+
+    expect(await screen.findByRole("heading", { name: "Record a price" })).toBeInTheDocument();
+    expect(await screen.findByText("Natrel 2% milk 2 L")).toBeInTheDocument();
+  });
+
+  it("keeps scanning after a lookup fails, so the next scan goes through", async () => {
+    setUp();
+    let calls = 0;
+    server.use(
+      http.get("/api/items/by-barcode/:code", ({ params }) => {
+        if (calls++ === 0) return HttpResponse.json({ title: "Bad Request", status: 400, detail: "Try again." }, { status: 400 });
+        return HttpResponse.json({
+          item: milk().items[0],
+          product: { id: 1, name: "2% milk", measure: "Volume" },
+          code: params.code,
+        });
+      }),
+    );
+    const camera = fakeScanner();
+    renderWithProviders(<App />, { route: "/scan", scanner: camera.scanner });
+    await waitFor(() => expect(camera.running).toBe(true));
+
+    camera.emit(BARCODE);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Try again.");
+    camera.emit(BARCODE);
 
     expect(await screen.findByRole("heading", { name: "Record a price" })).toBeInTheDocument();
     expect(await screen.findByText("Natrel 2% milk 2 L")).toBeInTheDocument();

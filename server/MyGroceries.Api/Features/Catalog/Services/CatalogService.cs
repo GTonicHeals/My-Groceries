@@ -170,6 +170,8 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
     /// <summary>The account's Item with this barcode (normalized first), with its Product; null when none.</summary>
     public async Task<Item?> FindItemByBarcodeAsync(string accountId, string? barcode, CancellationToken ct = default)
     {
+        // Nothing is stored longer than the limit, so a longer code is simply not found.
+        if (barcode?.Trim().Length > Item.BarcodeMaxLength) return null;
         var normalized = NormalizeBarcode(barcode);
         if (normalized is null) return null;
         await using var db = await dbFactory.CreateDbContextAsync(ct);

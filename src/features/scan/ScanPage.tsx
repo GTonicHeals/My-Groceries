@@ -22,6 +22,8 @@ export function ScanPage() {
   const [problem, setProblem] = useState<string | null>(null);
   const [unknown, setUnknown] = useState<string | null>(null);
 
+  // True while a barcode read by the camera is being handled; cleared when the lookup fails so the next scan counts.
+  const handled = useRef(false);
   const lookUp = async (code: string) => {
     setLooking(true);
     setProblem(null);
@@ -31,6 +33,7 @@ export function ScanPage() {
     } catch (e) {
       if (e instanceof ApiError && e.status === 404) setUnknown(code);
       else setProblem(errorText(e));
+      handled.current = false;
       setLooking(false);
     }
   };
@@ -43,11 +46,11 @@ export function ScanPage() {
     if (!scanning || !video.current) return;
     let stop: (() => void) | undefined;
     let cancelled = false;
-    let handled = false;
+    handled.current = false;
     scanner
       .start(video.current, (code) => {
-        if (handled) return;
-        handled = true;
+        if (handled.current) return;
+        handled.current = true;
         void lookUpRef.current(code);
       })
       .then((stopCamera) => {

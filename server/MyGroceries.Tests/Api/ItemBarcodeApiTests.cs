@@ -55,6 +55,22 @@ public sealed class ItemBarcodeApiTests(ApiTestHostFixture fixture) : IClassFixt
     }
 
     [Fact]
+    public async Task A_barcode_too_long_to_be_stored_is_not_found_rather_than_an_error()
+    {
+        var client = await Host.SignedInClientAsync();
+
+        (await LookupAsync(client, new string('1', 33))).StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task A_barcode_too_long_to_save_is_refused()
+    {
+        var client = await Host.SignedInClientAsync();
+
+        (await AddItemAsync(client, await ProductAsync(client), "Long", new string('1', 33))).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task A_barcode_is_optional_and_many_Items_may_have_none()
     {
         var client = await Host.SignedInClientAsync();
