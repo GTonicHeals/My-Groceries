@@ -56,8 +56,8 @@ public sealed class HostPasswordResetTests : IDisposable
         var session = await _host.SignedInClientAsync(email);
 
         await ResetPasswordAsync(email);
-        // Sign-ins are re-checked against the account every 30 minutes.
-        _host.Clock.Advance(TimeSpan.FromMinutes(31));
+        // Sign-ins are re-checked against the account every minute.
+        _host.Clock.Advance(TimeSpan.FromMinutes(2));
 
         (await session.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }

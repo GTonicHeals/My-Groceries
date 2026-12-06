@@ -21,8 +21,8 @@ services:
       # Email__Smtp__Password: ""
       # Email__Smtp__FromAddress: no-reply@example.com
       # Email__Smtp__FromName: My Groceries
-      # With SMTP, also pin the hostname that links in emails point at:
-      # AllowedHosts: groceries.example.com
+      # Required with SMTP: the address links in emails point at.
+      # App__PublicUrl: https://groceries.example.com
     volumes:
       - mygroceries-data:/app/App_Data
     restart: unless-stopped

@@ -152,8 +152,13 @@ builder.Services.AddScoped<AppDbContext>(sp =>
 // resets passwords on the server (the reset-password verb below).
 var emailConfigured = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>()?.IsConfigured ?? false;
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
+builder.Services.Configure<PublicUrlOptions>(builder.Configuration.GetSection(PublicUrlOptions.SectionName));
+// Emailed links are built on App:PublicUrl, never on the request's (forgeable) Host: required with SMTP, checked now.
 if (emailConfigured)
+{
+    PublicUrlOptions.Validate(builder.Configuration[$"{PublicUrlOptions.SectionName}:PublicUrl"]);
     builder.Services.AddSingleton<IEmailSender<AppUser>, SmtpEmailSender>();
+}
 else
     builder.Services.AddSingleton<IEmailSender<AppUser>, IdentityNoOpEmailSender>();
 builder.Services.AddScoped<AccountEmails>();
@@ -180,6 +185,10 @@ builder.Services.AddIdentityCore<AppUser>(options =>
     .AddEntityFrameworkStores<AppDbContext>()
     .AddSignInManager()
     .AddDefaultTokenProviders();
+
+// Re-check each sign-in against the account every minute, so a password reset (which changes the security stamp)
+// ends the account's other sessions within a minute. At household scale the extra lookups cost nothing.
+builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.FromMinutes(1));
 
 // Passkeys (.NET Identity's built-in WebAuthn support). The relying party is the request's host unless
 // Passkeys:ServerDomain names one; either way a passkey only works on the hostname it was added on.

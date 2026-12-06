@@ -79,11 +79,11 @@ Email is optional. Configure it with the `Email__Smtp__*` settings (same shape a
 | `Email__Smtp__UseStartTls` | `true` | STARTTLS (port 587). `false` lets the client pick, e.g. TLS on connect on port 465. |
 | `Email__Smtp__Username`, `Email__Smtp__Password` | none | Secrets: keep them out of files you commit (an `.env` file next to the compose file works). |
 | `Email__Smtp__FromAddress`, `Email__Smtp__FromName` | `no-reply@example.invalid`, `My Groceries` | The sender of the mail. |
+| `App__PublicUrl` | none | **Required with SMTP**: the address people open the app at, e.g. `https://groceries.example.com`. Every link in an email is built on it, never on the address a request claims, so nobody can get a reset link that points elsewhere. The app refuses to start with SMTP and no valid URL. |
 
 **With SMTP**, a new account must confirm its email before it can sign in (the sign-up page sends a link; the sign-in
 page can send it again), and **Forgot your password?** on the sign-in page emails a reset link. Mail only ever
-carries a link, never a password. Links point at the hostname the request came in on, so set `AllowedHosts` to
-your hostname (e.g. `AllowedHosts: groceries.example.com`) so nobody can ask for a reset link that points elsewhere.
+carries a link, never a password.
 
 **Without SMTP**, accounts need no confirmation and there is no reset by email. Accounts created without SMTP stay
 usable if you turn it on later. To reset a forgotten password, run on the server:
@@ -92,8 +92,8 @@ usable if you turn it on later. To reset a forgotten password, run on the server
 docker compose exec mygroceries dotnet MyGroceries.Api.dll reset-password someone@example.com
 ```
 
-It prints a new random password **once**: give it to the account's owner. Their other sign-ins end within 30
-minutes. Passkeys keep working. The command works with SMTP configured too.
+It prints a new random password **once**: give it to the account's owner. Their other sign-ins end within a
+minute. Passkeys keep working. The command works with SMTP configured too.
 
 ### Backup
 

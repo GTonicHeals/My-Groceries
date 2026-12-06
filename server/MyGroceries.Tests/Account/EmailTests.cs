@@ -61,7 +61,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         await AccountForms.RegisterAsync(Host.CreateClient(), email);
         var client = Host.CreateClient();
 
-        var confirm = await client.GetAsync(Host.Mail.LatestLink(email, EmailKind.Confirmation));
+        var confirm = await client.GetAsync(OnThisHost(Host.Mail.LatestLink(email, EmailKind.Confirmation)));
 
         confirm.StatusCode.Should().Be(HttpStatusCode.OK);
         (await confirm.Content.ReadAsStringAsync()).Should().Contain("Email confirmed");
@@ -79,7 +79,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         await AccountForms.RegisterAsync(Host.CreateClient(), email);
         var link = Host.Mail.LatestLink(email, EmailKind.Confirmation);
 
-        var confirm = await Host.CreateClient().GetAsync(link.Replace("code=", "code=AAAA"));
+        var confirm = await Host.CreateClient().GetAsync(OnThisHost(link.Replace("code=", "code=AAAA")));
 
         (await confirm.Content.ReadAsStringAsync()).Should().Contain("Error: This confirmation link is not valid.");
         var signIn = await AccountForms.SignInAsync(Host.CreateClient(), email);
@@ -96,7 +96,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
 
         (await resend.Content.ReadAsStringAsync()).Should().Contain(ResendReply);
         Host.Mail.SentTo(email).Should().HaveCount(2).And.OnlyContain(m => m.Kind == EmailKind.Confirmation);
-        await Host.CreateClient().GetAsync(Host.Mail.LatestLink(email, EmailKind.Confirmation));
+        await Host.CreateClient().GetAsync(OnThisHost(Host.Mail.LatestLink(email, EmailKind.Confirmation)));
         AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email)).Should().Be("/");
     }
 
@@ -186,6 +186,27 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), bob)).Should().Be("/");
     }
 
+    // --- Links point at the configured public URL ------------------------------------------------------
+
+    [Fact]
+    public async Task A_forged_host_header_does_not_change_where_emailed_links_point()
+    {
+        var registered = ApiTestHost.NewEmail();
+        var existing = ApiTestHost.NewEmail();
+        await Host.CreateAccountAsync(existing);
+        var forged = Host.CreateClient();
+        forged.DefaultRequestHeaders.Host = "attacker.example";
+
+        await AccountForms.RegisterAsync(forged, registered);
+        await ForgotPasswordAsync(forged, existing);
+        await ResendConfirmationAsync(forged, registered);
+
+        var links = Host.Mail.SentTo(registered).Concat(Host.Mail.SentTo(existing)).Select(m => m.Link).ToList();
+        links.Should().HaveCount(3);
+        links.Should().OnlyContain(link => link.StartsWith(ApiTestHost.PublicUrl + "/Account/"));
+        links.Should().NotContain(link => link.Contains("attacker"));
+    }
+
     // --- Helpers ---------------------------------------------------------------------------------------
 
     private const string ResendReply = "If an unconfirmed account has this email, a new confirmation link is on its way.";
@@ -201,12 +222,22 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
     /// <summary>Opens the emailed link and submits the reset form on it.</summary>
     private static Task<HttpResponseMessage> ResetPasswordAsync(
         HttpClient client, string link, string email, string password = NewPassword) =>
-        AccountForms.SubmitAsync(client, new Uri(link).PathAndQuery, "reset-password", new()
+        AccountForms.SubmitAsync(client, OnThisHost(link), "reset-password", new()
         {
             ["Input.Email"] = email,
             ["Input.Password"] = password,
             ["Input.ConfirmPassword"] = password,
         });
+
+    /// <summary>
+    /// An emailed link, opened on the test server: checks it is on the configured public URL and returns its path and
+    /// query (the test client talks to the in-process server, not to that hostname).
+    /// </summary>
+    private static string OnThisHost(string link)
+    {
+        link.Should().StartWith(ApiTestHost.PublicUrl + "/Account/");
+        return new Uri(link).PathAndQuery;
+    }
 
     /// <summary>The page's main reply, without the per-request antiforgery token.</summary>
     private static string Reply(string html) =>
@@ -214,6 +245,38 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
             .Value.Split("__RequestVerificationToken")[0];
 
     private sealed record MeResponse(string Email);
+}
+
+/// <summary>With SMTP, <c>App:PublicUrl</c> is required: the server refuses to start without a valid one.</summary>
+[Collection(ApiHostCollection.Name)]
+public sealed class PublicUrlSettingTests
+{
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("groceries.example.com")]
+    [InlineData("ftp://groceries.example.com")]
+    [InlineData("https://groceries.example.com/?next=evil")]
+    public void With_smtp_the_server_does_not_start_without_a_valid_public_url(string? publicUrl)
+    {
+        using var host = new ApiTestHost(new Dictionary<string, string?>
+        {
+            ["Email:Smtp:Host"] = "smtp.example.test",
+            ["App:PublicUrl"] = publicUrl,
+        });
+
+        var start = () => host.CreateClient();
+
+        start.Should().Throw<InvalidOperationException>().WithMessage("*App:PublicUrl*");
+    }
+
+    [Fact]
+    public async Task Without_smtp_no_public_url_is_needed()
+    {
+        using var host = new ApiTestHost();
+
+        (await host.CreateClient().GetAsync("/Account/Login")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
 }
 
 /// <summary>Without SMTP (the default): no confirmation, no reset by email, and the email pages do not exist.</summary>

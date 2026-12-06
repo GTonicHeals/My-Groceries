@@ -21,9 +21,18 @@ namespace MyGroceries.Tests.Infrastructure;
 /// </summary>
 public sealed class ApiTestHost : IDisposable
 {
-    /// <summary>Settings that turn on email: an SMTP host (nothing connects to it; <see cref="Mail"/> captures the mail).</summary>
-    public static readonly IReadOnlyDictionary<string, string?> SmtpSettings =
-        new Dictionary<string, string?> { ["Email:Smtp:Host"] = "smtp.example.test" };
+    /// <summary>The public address the email settings name: every emailed link starts with it.</summary>
+    public const string PublicUrl = "https://groceries.example.test";
+
+    /// <summary>
+    /// Settings that turn on email: an SMTP host (nothing connects to it; <see cref="Mail"/> captures the mail) and the
+    /// public URL that emailed links are built on.
+    /// </summary>
+    public static readonly IReadOnlyDictionary<string, string?> SmtpSettings = new Dictionary<string, string?>
+    {
+        ["Email:Smtp:Host"] = "smtp.example.test",
+        ["App:PublicUrl"] = PublicUrl,
+    };
 
     private readonly string _dir;
     private readonly bool _ownsDir;

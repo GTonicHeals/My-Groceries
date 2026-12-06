@@ -1,7 +1,7 @@
 using System.Text;
-using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.Options;
 using MyGroceries.Data;
 
 namespace MyGroceries.Components.Account;
@@ -9,9 +9,9 @@ namespace MyGroceries.Components.Account;
 /// <summary>
 /// Sends the account emails with SMTP on: a link to confirm the email, a link to reset the password. Each link carries
 /// an Identity token (the default token providers), Base64Url-encoded for the URL; <see cref="DecodeToken"/> reverses it.
-/// Links are absolute, on the host the request came in on.
+/// Links are built on the configured <c>App:PublicUrl</c>, never on the request's Host header.
 /// </summary>
-internal sealed class AccountEmails(UserManager<AppUser> users, IEmailSender<AppUser> sender, NavigationManager navigation)
+internal sealed class AccountEmails(UserManager<AppUser> users, IEmailSender<AppUser> sender, IOptions<PublicUrlOptions> publicUrl)
 {
     public const string ConfirmEmailPath = "Account/ConfirmEmail";
     public const string ResetPasswordPath = "Account/ResetPassword";
@@ -47,6 +47,6 @@ internal sealed class AccountEmails(UserManager<AppUser> users, IEmailSender<App
 
     private static string EncodeToken(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));
 
-    private string Link(string path, Dictionary<string, object?> query) =>
-        navigation.GetUriWithQueryParameters(navigation.ToAbsoluteUri(path).AbsoluteUri, query);
+    private string Link(string path, Dictionary<string, string?> query) =>
+        QueryHelpers.AddQueryString(new Uri(publicUrl.Value.BaseUri, path).AbsoluteUri, query);
 }

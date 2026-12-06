@@ -8,7 +8,7 @@ namespace MyGroceries.Components.Account;
 /// The host-side password reset, for a server without email: <c>dotnet MyGroceries.Api.dll reset-password &lt;email&gt;</c>
 /// (with Docker Compose: <c>docker compose exec mygroceries dotnet MyGroceries.Api.dll reset-password &lt;email&gt;</c>).
 /// It gives the account a new strong random password, prints it once, and lifts a lockout. The security stamp changes
-/// with the password, so the account's existing sign-ins end at their next check (within 30 minutes).
+/// with the password, so the account's existing sign-ins end at their next check (within a minute).
 /// </summary>
 public static class HostPasswordReset
 {
@@ -53,7 +53,7 @@ public static class HostPasswordReset
 
         await output.WriteLineAsync($"Password reset for {email}.");
         await output.WriteLineAsync($"New password: {password}");
-        await output.WriteLineAsync("It is not shown again: give it to the account's owner. Their existing sign-ins end within 30 minutes.");
+        await output.WriteLineAsync("It is not shown again: give it to the account's owner. Their existing sign-ins end within a minute.");
         return 0;
     }
 
