@@ -37,11 +37,16 @@ public static partial class ApiEndpoints
         products.MapPost("/{productId:int}/items", (int productId, SaveItemRequest req, ClaimsPrincipal principal, CatalogService catalog, CancellationToken ct) =>
             Catalog(async () =>
             {
-                var item = await catalog.AddItemAsync(AccountId(principal), productId, req.Name, req.Brand, req.PackageSize, req.SoldAs, req.Conversion, ct);
+                var item = await catalog.AddItemAsync(AccountId(principal), productId, req.Name, req.Brand, req.PackageSize, req.SoldAs, req.Conversion, req.Barcode, ct);
                 return item is null ? Results.NotFound() : Results.Created($"/api/items/{item.Id}", ItemResponse.From(item));
             }));
 
         var items = api.MapGroup("/items");
+
+        items.MapGet("/by-barcode/{barcode}", async (string barcode, ClaimsPrincipal principal, CatalogService catalog, CancellationToken ct) =>
+            await catalog.FindItemByBarcodeAsync(AccountId(principal), barcode, ct) is { } i
+                ? Results.Ok(ItemLookupResponse.From(i))
+                : Results.NotFound());
 
         items.MapGet("/{id:int}", async (int id, ClaimsPrincipal principal, CatalogService catalog, CancellationToken ct) =>
             await catalog.GetItemAsync(AccountId(principal), id, ct) is { } i
@@ -50,7 +55,7 @@ public static partial class ApiEndpoints
 
         items.MapPut("/{id:int}", (int id, SaveItemRequest req, ClaimsPrincipal principal, CatalogService catalog, CancellationToken ct) =>
             Catalog(async () =>
-                await catalog.UpdateItemAsync(AccountId(principal), id, req.Name, req.Brand, req.PackageSize, req.SoldAs, req.Conversion, ct) is { } i
+                await catalog.UpdateItemAsync(AccountId(principal), id, req.Name, req.Brand, req.PackageSize, req.SoldAs, req.Conversion, req.Barcode, ct) is { } i
                     ? Results.Ok(ItemResponse.From(i))
                     : Results.NotFound()));
 

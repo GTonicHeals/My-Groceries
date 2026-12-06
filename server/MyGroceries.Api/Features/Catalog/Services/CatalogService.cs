@@ -95,27 +95,27 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
     /// <summary>Adds an Item to a Product. Null when the Product is not found.</summary>
     public async Task<Item?> AddItemAsync(
         string accountId, int productId, string? name, string? brand, double packageSize,
-        Measure? soldAs, decimal? conversion, CancellationToken ct = default)
+        Measure? soldAs, decimal? conversion, string? barcode, CancellationToken ct = default)
     {
         var item = new Item { AccountId = accountId, ProductId = productId };
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var product = await db.Products.AsNoTracking().OwnedBy(accountId).SingleOrDefaultAsync(p => p.Id == productId, ct);
         if (product is null) return null;
-        Apply(item, product.Measure, name, brand, packageSize, soldAs, conversion);
+        Apply(item, product.Measure, name, brand, packageSize, soldAs, conversion, barcode);
         db.Items.Add(item);
-        await db.SaveChangesAsync(ct);
+        await SaveWithBarcodeAsync(db, accountId, item, ct);
         return item;
     }
 
     public async Task<Item?> UpdateItemAsync(
         string accountId, int id, string? name, string? brand, double packageSize,
-        Measure? soldAs, decimal? conversion, CancellationToken ct = default)
+        Measure? soldAs, decimal? conversion, string? barcode, CancellationToken ct = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         var item = await db.Items.OwnedBy(accountId).Include(i => i.Product).SingleOrDefaultAsync(i => i.Id == id, ct);
         if (item is null) return null;
-        Apply(item, item.Product.Measure, name, brand, packageSize, soldAs, conversion);
-        await db.SaveChangesAsync(ct);
+        Apply(item, item.Product.Measure, name, brand, packageSize, soldAs, conversion, barcode);
+        await SaveWithBarcodeAsync(db, accountId, item, ct);
         return item;
     }
 
@@ -144,7 +144,7 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
     }
 
     private static void Apply(
-        Item item, Measure productMeasure, string? name, string? brand, double packageSize, Measure? soldAs, decimal? conversion)
+        Item item, Measure productMeasure, string? name, string? brand, double packageSize, Measure? soldAs, decimal? conversion, string? barcode)
     {
         item.Name = ValidName(name, Item.NameMaxLength);
         var trimmedBrand = brand?.Trim();
@@ -164,6 +164,56 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
         if (conversion > Item.MaxConversion)
             throw new CatalogException($"A conversion is at most {Item.MaxConversion:0}.");
         item.Conversion = conversion;
+        item.Barcode = NormalizeBarcode(barcode);
+    }
+
+    /// <summary>The account's Item with this barcode (normalized first), with its Product; null when none.</summary>
+    public async Task<Item?> FindItemByBarcodeAsync(string accountId, string? barcode, CancellationToken ct = default)
+    {
+        var normalized = NormalizeBarcode(barcode);
+        if (normalized is null) return null;
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        return await db.Items.AsNoTracking().OwnedBy(accountId).Include(i => i.Product)
+            .SingleOrDefaultAsync(i => i.Barcode == normalized, ct);
+    }
+
+    /// <summary>Trimmed; blank is none; a 12-digit UPC-A becomes the same product's EAN-13 (a leading 0).</summary>
+    public static string? NormalizeBarcode(string? barcode)
+    {
+        var text = barcode?.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (text.Length > Item.BarcodeMaxLength) throw new CatalogException($"Barcode is at most {Item.BarcodeMaxLength} characters.");
+        return text.Length == 12 && text.All(char.IsAsciiDigit) ? "0" + text : text;
+    }
+
+    /// <summary>Saves an Item, refusing (409) a barcode another of the account's Items already has.</summary>
+    private static async Task SaveWithBarcodeAsync(AppDbContext db, string accountId, Item item, CancellationToken ct)
+    {
+        if (item.Barcode is null)
+        {
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        await RefuseDuplicateBarcodeAsync(db, accountId, item, ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // A concurrent save took the barcode between the check and the write: answer the same way.
+            db.ChangeTracker.Clear();
+            await RefuseDuplicateBarcodeAsync(db, accountId, item, ct);
+            throw;
+        }
+    }
+
+    private static async Task RefuseDuplicateBarcodeAsync(AppDbContext db, string accountId, Item item, CancellationToken ct)
+    {
+        var owner = await db.Items.AsNoTracking().OwnedBy(accountId)
+            .Where(i => i.Barcode == item.Barcode && i.Id != item.Id).Select(i => i.Name).FirstOrDefaultAsync(ct);
+        if (owner is not null)
+            throw new CatalogConflictException($"Barcode {item.Barcode} already belongs to {owner}.");
     }
 
     private static string ValidName(string? name, int maxLength)

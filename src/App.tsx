@@ -2,6 +2,7 @@ import { Link, Route, Routes } from "react-router";
 import { ProductPage } from "./features/catalog/ProductPage";
 import { ProductsPage } from "./features/catalog/ProductsPage";
 import { HomePage } from "./features/home/HomePage";
+import { ScanPage } from "./features/scan/ScanPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { RecordPage } from "./features/sightings/RecordPage";
 import { AppShell } from "./shell/AppShell";
@@ -13,6 +14,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/record" element={<RecordPage />} />
+        <Route path="/scan" element={<ScanPage />} />
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/products/:id" element={<ProductPage />} />

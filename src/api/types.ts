@@ -21,6 +21,14 @@ export interface Item {
   soldAs: Measure;
   packageSize: number;
   conversion: number | null;
+  /** The barcode on the package (a UPC-A is stored as EAN-13); unique per account. */
+  barcode: string | null;
+}
+
+/** An Item found by its barcode, with its Product. */
+export interface ItemLookup {
+  item: Item;
+  product: { id: number; name: string; measure: Measure };
 }
 
 export interface Product {
@@ -37,6 +45,7 @@ export interface ItemInput {
   soldAs: Measure;
   packageSize: number;
   conversion: number | null;
+  barcode: string | null;
 }
 
 /** A grocery store the account has priced things at. Position is absent for a Store added by name. */

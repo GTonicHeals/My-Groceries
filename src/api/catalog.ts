@@ -14,8 +14,8 @@ export function useProducts(search: string) {
   });
 }
 
-export function useProduct(id: number) {
-  return useQuery({ queryKey: [...PRODUCTS, id], queryFn: () => api<Product>(`/products/${id}`) });
+export function useProduct(id: number, enabled = true) {
+  return useQuery({ queryKey: [...PRODUCTS, id], queryFn: () => api<Product>(`/products/${id}`), enabled });
 }
 
 /** A mutation that refreshes every Product list and page afterwards. */

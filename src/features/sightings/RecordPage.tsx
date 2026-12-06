@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from "react";
-import { useProducts } from "../../api/catalog";
+import { useProduct, useProducts } from "../../api/catalog";
 import { errorText } from "../../api/client";
 import { useCutOffs } from "../../api/cutOffs";
 import { useCurrencySymbol } from "../../api/settings";
@@ -8,7 +8,7 @@ import { useStores } from "../../api/stores";
 import type { Item, Product } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import c from "../catalog/catalog.module.css";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { VerdictNote } from "../verdict/VerdictNote";
 import { deriveUnitPrice, needsConversion } from "../verdict/unitPrice";
 import { isImplausible } from "../verdict/verdict";
@@ -35,7 +35,12 @@ export function RecordPage() {
   const record = useRecordSighting();
   const [search, setSearch] = useState("");
   const products = useProducts(search);
-  const [chosen, setChosen] = useState<Chosen | null>(null);
+  // An Item can arrive chosen (`?product=&item=`, from a scan) until the user picks another or none.
+  const [params] = useSearchParams();
+  const presetProduct = useProduct(Number(params.get("product")), params.has("product") && params.has("item"));
+  const presetItem = presetProduct.data?.items.find((i) => i.id === Number(params.get("item")));
+  const [picked, setChosen] = useState<Chosen | null | undefined>(undefined);
+  const chosen = picked !== undefined ? picked : presetItem ? { item: presetItem, product: presetProduct.data! } : null;
   const [storeId, setStoreId] = useState("");
   const [tag, setTag] = useState(() => emptyTag(todayLocal()));
   const [id, setId] = useState(() => crypto.randomUUID());
@@ -103,6 +108,9 @@ export function RecordPage() {
   return (
     <section>
       <h1 className={c.title}>Record a price</h1>
+      <p>
+        <Link to="/scan">Scan a barcode</Link>
+      </p>
       <form className={c.card} aria-label="Record a price" onSubmit={onSave}>
         {chosen ? (
           <div className={s.chosen}>

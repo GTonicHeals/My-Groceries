@@ -28,5 +28,10 @@ public class Item : IAccountOwned
     /// </summary>
     public decimal? Conversion { get; set; }
 
+    /// <summary>The barcode on the package, as normalized by the catalog (UPC-A becomes EAN-13). Unique per account.</summary>
+    public string? Barcode { get; set; }
+
+    public const int BarcodeMaxLength = 32;
+
     public const decimal MaxConversion = 1_000_000m;
 }

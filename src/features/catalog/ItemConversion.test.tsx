@@ -46,7 +46,7 @@ describe("Items sold differently from their Product", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Add item" }));
 
     expect(await screen.findByText("Bunch of 6")).toBeInTheDocument();
-    expect(api.requests.at(-1)?.body).toEqual({ name: "Bunch of 6", brand: null, soldAs: "Count", packageSize: 6, conversion: 0.12 });
+    expect(api.requests.at(-1)?.body).toEqual({ name: "Bunch of 6", brand: null, soldAs: "Count", packageSize: 6, conversion: 0.12, barcode: null });
   });
 
   it("adds a conversion later by editing the Item", async () => {
@@ -64,7 +64,7 @@ describe("Items sold differently from their Product", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
 
     await screen.findByText(/1 each ≈ 120 g/);
-    expect(api.requests.at(-1)?.body).toEqual({ name: "Bunch of 6", brand: null, soldAs: "Count", packageSize: 6, conversion: 0.12 });
+    expect(api.requests.at(-1)?.body).toEqual({ name: "Bunch of 6", brand: null, soldAs: "Count", packageSize: 6, conversion: 0.12, barcode: null });
   });
 
   it("opens the Item's edit form from the link on the phone (?edit=)", async () => {
@@ -100,8 +100,8 @@ describe("Items sold differently from their Product", () => {
     }
 
     expect(api.requests.map((r) => r.body)).toEqual([
-      { name: "Bunch", brand: null, soldAs: "Count", packageSize: 6, conversion: 0.1234567 },
-      { name: "Bag 2.5 lb", brand: null, soldAs: "Weight", packageSize: 1.133981, conversion: null },
+      { name: "Bunch", brand: null, soldAs: "Count", packageSize: 6, conversion: 0.1234567, barcode: null },
+      { name: "Bag 2.5 lb", brand: null, soldAs: "Weight", packageSize: 1.133981, conversion: null, barcode: null },
     ]);
   });
 
@@ -118,7 +118,7 @@ describe("Items sold differently from their Product", () => {
     await userEvent.click(within(form).getByRole("button", { name: "Save" }));
 
     await screen.findByRole("button", { name: "Edit Bunch of 6" });
-    expect(api.requests.at(-1)?.body).toEqual({ name: "Bunch of 6", brand: null, soldAs: "Weight", packageSize: 0.7, conversion: null });
+    expect(api.requests.at(-1)?.body).toEqual({ name: "Bunch of 6", brand: null, soldAs: "Weight", packageSize: 0.7, conversion: null, barcode: null });
   });
 
   it("refuses a conversion of zero", async () => {

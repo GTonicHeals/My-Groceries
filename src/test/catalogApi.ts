@@ -3,7 +3,7 @@ import type { Item, ItemInput, Measure, Product } from "../api/types";
 
 /** Builders for catalog API responses. Override only what a test cares about. */
 export function itemFixture(overrides: Partial<Item> = {}): Item {
-  return { id: 1, productId: 1, name: "Natrel 2% milk 2 L", brand: "Natrel", soldAs: "Volume", packageSize: 2, conversion: null, ...overrides };
+  return { id: 1, productId: 1, name: "Natrel 2% milk 2 L", brand: "Natrel", soldAs: "Volume", packageSize: 2, conversion: null, barcode: null, ...overrides };
 }
 
 export function productFixture(overrides: Partial<Product> = {}): Product {
@@ -86,6 +86,13 @@ export function catalogApi(initial: Product[] = [], { refuseDeleteWith }: { refu
       const item: Item = { id: nextId++, productId: p.id, ...body };
       p.items.push(item);
       return HttpResponse.json(item, { status: 201 });
+    }),
+    http.get("/api/items/by-barcode/:code", ({ params }) => {
+      for (const product of products) {
+        const item = product.items.find((i) => i.barcode === params.code);
+        if (item) return HttpResponse.json({ item, product: { id: product.id, name: product.name, measure: product.measure } });
+      }
+      return new HttpResponse(null, { status: 404 });
     }),
     http.put("/api/items/:id", async ({ request, params }) => {
       await record(request, `/items/${params.id}`);

@@ -21,6 +21,9 @@ export function HomePage() {
         <Link to="/record">Record a price</Link>
       </p>
       <p>
+        <Link to="/scan">Scan a barcode</Link>
+      </p>
+      <p>
         <Link to="/products">Products</Link>
       </p>
       <p>

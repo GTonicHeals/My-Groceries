@@ -9,6 +9,8 @@ interface ItemFormProps {
   measure: Measure;
   /** The Item being edited; omit to add a new one. */
   item?: Item;
+  /** Starting values for a new Item (a scanned barcode, later a suggestion from a lookup). Ignored when editing. */
+  initial?: Partial<Pick<ItemInput, "name" | "brand" | "barcode">>;
   /** Saves the Item (size and conversion in base units). Rejects with an ApiError the form shows. */
   onSave(input: ItemInput): Promise<unknown>;
   onCancel?(): void;
@@ -21,9 +23,10 @@ const MEASURES: Measure[] = ["Weight", "Volume", "Count"];
  * differently from its Product also takes a conversion ("1 each ≈ 120 g"); both go to `onSave` in base units.
  * A value left as it was opened is sent back exactly as stored, never re-rounded through the form.
  */
-export function ItemForm({ measure, item, onSave, onCancel }: ItemFormProps) {
-  const [name, setName] = useState(item?.name ?? "");
-  const [brand, setBrand] = useState(item?.brand ?? "");
+export function ItemForm({ measure, item, initial, onSave, onCancel }: ItemFormProps) {
+  const [name, setName] = useState(item?.name ?? initial?.name ?? "");
+  const [brand, setBrand] = useState(item?.brand ?? initial?.brand ?? "");
+  const [barcode, setBarcode] = useState(item?.barcode ?? initial?.barcode ?? "");
   const [soldAs, setSoldAs] = useState<Measure>(item?.soldAs ?? measure);
   // The stored values as the form shows them (to six places, so reopening alters nothing).
   const initialSize = item ? splitSize(item.packageSize, item.soldAs, 6) : { amount: "", unit: entryUnits(soldAs)[0] };
@@ -62,6 +65,7 @@ export function ItemForm({ measure, item, onSave, onCancel }: ItemFormProps) {
       await onSave({
         name,
         brand: brand.trim() || null,
+        barcode: barcode.trim() || null,
         soldAs,
         packageSize: sizeUntouched && item ? item.packageSize : toBaseUnits(size, unit, soldAs),
         conversion:
@@ -74,6 +78,7 @@ export function ItemForm({ measure, item, onSave, onCancel }: ItemFormProps) {
       if (!item) {
         setName("");
         setBrand("");
+        setBarcode("");
         setAmount("");
         setConversion("");
       }
@@ -93,6 +98,10 @@ export function ItemForm({ measure, item, onSave, onCancel }: ItemFormProps) {
       <label className={s.field}>
         Brand (optional)
         <input value={brand} onChange={(e) => setBrand(e.target.value)} />
+      </label>
+      <label className={s.field}>
+        Barcode (optional)
+        <input inputMode="numeric" value={barcode} onChange={(e) => setBarcode(e.target.value)} />
       </label>
       <label className={s.field}>
         Sold by

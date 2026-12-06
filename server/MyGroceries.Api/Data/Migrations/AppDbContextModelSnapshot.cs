@@ -241,6 +241,10 @@ namespace MyGroceries.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Barcode")
+                        .HasMaxLength(32)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Brand")
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
@@ -266,9 +270,10 @@ namespace MyGroceries.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("AccountId");
-
                     b.HasIndex("ProductId");
+
+                    b.HasIndex("AccountId", "Barcode")
+                        .IsUnique();
 
                     b.ToTable("Items");
                 });

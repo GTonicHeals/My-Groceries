@@ -1,0 +1,12 @@
+.video {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: #000;
+  border-radius: 8px;
+}
+
+.typed {
+  display: grid;
+  gap: 0.75rem;
+}

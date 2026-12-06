@@ -89,8 +89,8 @@ describe("Products screen", () => {
     expect((await screen.findByText("Natrel 2% milk 500 mL")).closest("li")).toHaveTextContent("500 mL");
     expect(api.requests.map((r) => r.body)).toEqual([
       { name: "2% milk", measure: "Volume" },
-      { name: "Natrel 2% milk 2 L", brand: "Natrel", soldAs: "Volume", packageSize: 2, conversion: null },
-      { name: "Natrel 2% milk 500 mL", brand: null, soldAs: "Volume", packageSize: 0.5, conversion: null },
+      { name: "Natrel 2% milk 2 L", brand: "Natrel", soldAs: "Volume", packageSize: 2, conversion: null, barcode: null },
+      { name: "Natrel 2% milk 500 mL", brand: null, soldAs: "Volume", packageSize: 0.5, conversion: null, barcode: null },
     ]);
   });
 

@@ -39,6 +39,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.Name).HasMaxLength(Item.NameMaxLength);
             e.Property(x => x.Brand).HasMaxLength(Item.BrandMaxLength);
             e.Property(x => x.SoldAs).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Barcode).HasMaxLength(Item.BarcodeMaxLength);
+            // A barcode names one Item per account (SQLite treats each NULL as distinct, so Items may have none).
+            e.HasIndex(x => new { x.AccountId, x.Barcode }).IsUnique();
             // An Item goes with its Product.
             e.HasOne(x => x.Product).WithMany(p => p.Items).HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Cascade);
         });
