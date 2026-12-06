@@ -6,7 +6,9 @@ Scan a product and enter its shelf price. My Groceries compares the unit price w
 
 The history fills up from prices you check at the shelf and from receipt photos. Receipts are read by an open-source vision model running on your own machine.
 
-> Status: early development. So far you can create an account, sign in and sign out. The vocabulary is in [`GLOSSARY.md`](GLOSSARY.md) and the decisions so far are in [`docs/adr/`](docs/adr/).
+> Status: v1. You can scan and price products at the shelf and get a Verdict (with no signal too), read receipt
+> photos into Trips, and send a Trip to My Budget. The vocabulary is in [`GLOSSARY.md`](GLOSSARY.md) and the
+> decisions so far are in [`docs/adr/`](docs/adr/).
 
 Built with React 19, TypeScript, Vite, React Router and TanStack Query on the client, and ASP.NET Core (.NET 10)
 with SQLite on the server.
@@ -47,7 +49,7 @@ Open the HTTPS address in the phone's browser, sign in, then use **Install app**
 Screen** (Safari). The installed app opens with no signal or with the server off: it keeps an offline copy of your
 Products, Items, Stores, Chains, cut-offs and settings, refreshed each time it opens online and after each change,
 so scanning, picking the Store from GPS and Verdicts still work. A banner says when it shows that saved copy.
-Saving prices needs the server for now.
+Prices you save with no connection wait on the phone and are sent once the server can be reached again.
 
 ### Read receipts with a local model
 
@@ -63,6 +65,11 @@ Then **Receipts** on the home screen takes or chooses a photo of a receipt, shri
 It's read in the background, one receipt at a time; the screen shows each receipt's status and what was read (store,
 date, lines, taxes, total), or asks you to retake a photo it couldn't read. Uploading needs a connection. Photos are
 kept in the `mygroceries-data` volume (`App_Data/receipts`), and receipt photos never leave the machine.
+
+Once a receipt is read, **Confirm** it: check the Store, date and total, match each line to an Item, and save it as
+a Trip. Its lines join your price history. A line matched once is matched automatically on later receipts from the
+same Chain. To send Trips to My Budget, enter your My Budget address and category in **Settings** (each account
+has its own): each Trip then gets a **Send to My Budget** link that opens My Budget with the Trip prefilled.
 
 With no `Ollama__Url`, receipt reading is turned off and Receipts are hidden; everything else works. Without a GPU,
 remove the `deploy` section of the `ollama` service (reading is then much slower; raise `Receipts__ReadTimeout`).
