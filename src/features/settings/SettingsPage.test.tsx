@@ -37,6 +37,15 @@ describe("Settings", () => {
     expect(screen.getByLabelText("Deal margin (%)")).toHaveValue(15);
   });
 
+  it("links to the passkeys page, where passkeys are added and removed", async () => {
+    fakeSettings();
+    renderWithProviders(<App />, { route: "/settings" });
+
+    const link = await screen.findByRole("link", { name: "Manage passkeys" });
+
+    expect(link).toHaveAttribute("href", "/Account/Manage/Passkeys");
+  });
+
   it("shows the currency symbol and display units", async () => {
     fakeSettings({ currencySymbol: "£", displayUnits: "Metric" });
     renderWithProviders(<App />, { route: "/settings" });

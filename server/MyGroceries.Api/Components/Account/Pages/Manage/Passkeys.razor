@@ -1,0 +1,93 @@
+@page "/Account/Manage/Passkeys"
+@attribute [Authorize]
+
+@using System.Buffers.Text
+@using System.Globalization
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using MyGroceries.Data
+
+@inject UserManager<AppUser> UserManager
+
+<PageTitle>Passkeys</PageTitle>
+
+<h1>Passkeys</h1>
+<p class="auth-subtitle">Sign in with your fingerprint, face or screen lock instead of typing your password. Add one on each device you shop with.</p>
+
+<StatusMessage Message="@StatusText" />
+
+@if (passkeys.Count == 0)
+{
+    <p>You have no passkeys yet. Your password still signs you in.</p>
+}
+else
+{
+    <ul class="passkey-list">
+        @foreach (var passkey in passkeys)
+        {
+            var id = Base64Url.EncodeToString(passkey.CredentialId);
+            <li class="passkey">
+                <form method="post" action="@($"{PasskeyEndpoints.PagePath}/{id}/Rename")" class="passkey-rename">
+                    <AntiforgeryToken />
+                    <label for="name-@id" class="form-label">Name</label>
+                    <input id="name-@id" name="Name" value="@passkey.Name" maxlength="@PasskeyDeviceName.MaxLength" required class="form-control" />
+                    <button type="submit" class="btn">Rename</button>
+                </form>
+                <div class="passkey-meta">
+                    <span>Added @passkey.CreatedAt.ToString("d MMM yyyy", CultureInfo.InvariantCulture)</span>
+                    <form method="post" action="@($"{PasskeyEndpoints.PagePath}/{id}/Remove")">
+                        <AntiforgeryToken />
+                        <button type="submit" class="btn btn-danger">Remove</button>
+                    </form>
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+<h2>Add a passkey</h2>
+<form method="post" action="@($"{PasskeyEndpoints.PagePath}/Add")">
+    <AntiforgeryToken />
+    <input type="hidden" name="CredentialJson" data-passkey-credential />
+    <div class="form-floating">
+        <input id="new-passkey-name" name="Name" value="@suggestedName" maxlength="@PasskeyDeviceName.MaxLength" class="form-control" placeholder="Name" />
+        <label for="new-passkey-name" class="form-label">Name for this device's passkey</label>
+    </div>
+    <p class="text-danger" role="alert" data-passkey-error hidden></p>
+    <button type="button" class="w-100 btn btn-lg btn-primary" data-passkey="create" data-options-url="@($"{PasskeyEndpoints.PagePath}/CreationOptions")">Add a passkey</button>
+</form>
+
+<p class="auth-footer-text"><a href="/">Back to My Groceries</a></p>
+
+<script src="passkeys.js" type="module"></script>
+
+@code {
+    private IList<UserPasskeyInfo> passkeys = [];
+    private string suggestedName = "";
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? Status { get; set; }
+
+    private string? StatusText => Enum.TryParse<PasskeyStatus>(Status, out var status)
+        ? status switch
+        {
+            PasskeyStatus.Added => "Passkey added.",
+            PasskeyStatus.AddFailed => "Error: The passkey could not be added. Please try again.",
+            PasskeyStatus.Renamed => "Passkey renamed.",
+            PasskeyStatus.Removed => "Passkey removed.",
+            PasskeyStatus.InvalidName => $"Error: A passkey name must be 1 to {PasskeyDeviceName.MaxLength} characters.",
+            _ => null,
+        }
+        : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        suggestedName = PasskeyDeviceName.FromUserAgent(HttpContext.Request.Headers.UserAgent);
+        var user = await UserManager.GetUserAsync(HttpContext.User);
+        if (user is not null)
+            passkeys = (await UserManager.GetPasskeysAsync(user)).OrderBy(p => p.CreatedAt).ToList();
+    }
+}

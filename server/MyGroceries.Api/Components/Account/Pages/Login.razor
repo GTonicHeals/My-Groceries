@@ -7,6 +7,7 @@
 @using MyGroceries.Data
 
 @inject SignInManager<AppUser> SignInManager
+@inject UserManager<AppUser> UserManager
 @inject ILogger<Login> Logger
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
@@ -22,7 +23,7 @@
     <DataAnnotationsValidator />
     <ValidationSummary class="text-danger" role="alert" />
     <div class="form-floating">
-        <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
+        <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username webauthn" aria-required="true" placeholder="name@example.com" />
         <label for="Input.Email" class="form-label">Email</label>
         <ValidationMessage For="() => Input.Email" class="text-danger" />
     </div>
@@ -33,6 +34,12 @@
     </div>
     <button type="submit" class="w-100 btn btn-lg btn-primary">Sign in</button>
 
+    @* passkeys.js asks the device for a passkey, puts the result here and submits the form. *@
+    <input type="hidden" name="Input.PasskeyCredentialJson" data-passkey-credential />
+    <p class="auth-or">or</p>
+    <p class="text-danger" role="alert" data-passkey-error hidden></p>
+    <button type="button" class="w-100 btn btn-lg" data-passkey="request" data-options-url="/Account/PasskeyRequestOptions">Sign in with a passkey</button>
+
     @if (Registration.Value.IsOpen)
     {
         <p class="auth-footer-text">
@@ -40,6 +47,8 @@
         </p>
     }
 </EditForm>
+
+<script src="passkeys.js" type="module"></script>
 
 @code {
     private string? statusMessage;
@@ -68,6 +77,12 @@
 
     public async Task SignIn()
     {
+        if (!string.IsNullOrEmpty(Input.PasskeyCredentialJson))
+        {
+            await PasskeySignIn(Input.PasskeyCredentialJson);
+            return;
+        }
+
         if (!editContext.Validate())
             return;
 
@@ -91,6 +106,40 @@
         }
     }
 
+    /// <summary>
+    /// Signs in with the passkey the device returned. Like SignInManager.PasskeySignInAsync, but persistent like a
+    /// password sign-in (30 days, sliding) and honouring the lockout.
+    /// </summary>
+    private async Task PasskeySignIn(string credentialJson)
+    {
+        var assertion = await SignInManager.PerformPasskeyAssertionAsync(credentialJson);
+        if (!assertion.Succeeded)
+        {
+            Logger.LogInformation("Passkey sign-in failed: {Reason}", assertion.Failure.Message);
+            statusMessage = "Error: Invalid sign-in attempt.";
+            return;
+        }
+
+        var user = assertion.User;
+        if (await UserManager.IsLockedOutAsync(user))
+        {
+            Logger.LogWarning("Account locked out.");
+            RedirectManager.RedirectTo("Account/Lockout");
+            return;
+        }
+
+        // Store the authenticator's new signature count, as PasskeySignInAsync does.
+        if (!await SignInManager.CanSignInAsync(user) || !(await UserManager.AddOrUpdatePasskeyAsync(user, assertion.Passkey)).Succeeded)
+        {
+            statusMessage = "Error: Invalid sign-in attempt.";
+            return;
+        }
+
+        await SignInManager.SignInAsync(user, isPersistent: true, authenticationMethod: "pkey");
+        Logger.LogInformation("Account signed in with a passkey.");
+        RedirectManager.RedirectToReturnUrlOrDefault(ReturnUrl);
+    }
+
     private sealed class InputModel
     {
         [Required]
@@ -100,5 +149,8 @@
         [Required]
         [DataType(DataType.Password)]
         public string Password { get; set; } = "";
+
+        /// <summary>The JSON of the credential navigator.credentials.get() returned; empty for a password sign-in.</summary>
+        public string? PasskeyCredentialJson { get; set; }
     }
 }

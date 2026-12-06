@@ -22,6 +22,8 @@ internal static class AccountPageEndpoints
                 IdentityRedirectManager.IsLocalUrl(returnUrl) ? returnUrl! : IdentityRedirectManager.SignInPath);
         });
 
+        accountGroup.MapPasskeyEndpoints();
+
         return accountGroup;
     }
 }

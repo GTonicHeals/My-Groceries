@@ -16,6 +16,7 @@ export default defineConfig({
       "/api": { target: backend, secure: false, changeOrigin: false },
       "/Account": { target: backend, secure: false, changeOrigin: false },
       "/account.css": { target: backend, secure: false, changeOrigin: false },
+      "/passkeys.js": { target: backend, secure: false, changeOrigin: false },
     },
   },
   test: {

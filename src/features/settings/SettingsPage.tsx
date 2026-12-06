@@ -15,6 +15,13 @@ export function SettingsPage() {
       ) : settings.data ? (
         <SettingsForm settings={settings.data} />
       ) : null}
+      <h2 className={c.sectionTitle}>Passkeys</h2>
+      <p className={c.hint}>
+        Sign in with your fingerprint, face or screen lock instead of your password. Add a passkey on each device you
+        shop with.
+      </p>
+      {/* A server-rendered account page, so a full page load rather than a client route. */}
+      <a href="/Account/Manage/Passkeys">Manage passkeys</a>
     </section>
   );
 }

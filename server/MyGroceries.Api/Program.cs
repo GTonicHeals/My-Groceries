@@ -146,7 +146,7 @@ builder.Services.AddIdentityCore<AppUser>(options =>
     {
         // Email confirmation comes with optional SMTP; until then accounts are usable straight away.
         options.SignIn.RequireConfirmedAccount = false;
-        // Version3 includes the passkeys table, so passkeys can be turned on without a schema change.
+        // Version3 includes the passkeys table (AspNetUserPasskeys, in the Initial migration).
         options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
 
         options.Password.RequiredLength = 10;
@@ -165,6 +165,22 @@ builder.Services.AddIdentityCore<AppUser>(options =>
     .AddEntityFrameworkStores<AppDbContext>()
     .AddSignInManager()
     .AddDefaultTokenProviders();
+
+// Passkeys (.NET Identity's built-in WebAuthn support). The relying party is the request's host unless
+// Passkeys:ServerDomain names one; either way a passkey only works on the hostname it was added on.
+builder.Services.Configure<IdentityPasskeyOptions>(o =>
+{
+    var serverDomain = builder.Configuration["Passkeys:ServerDomain"];
+    o.ServerDomain = string.IsNullOrWhiteSpace(serverDomain) ? null : serverDomain.Trim();
+    // The browser must have run the ceremony on this very site (scheme and host, as the proxy forwards them),
+    // not in a frame and not on a look-alike. Stricter than the default, which trusts the request's Origin header.
+    o.ValidateOrigin = ctx =>
+    {
+        var request = ctx.HttpContext.Request;
+        return ValueTask.FromResult(!ctx.CrossOrigin
+            && string.Equals(ctx.Origin, $"{request.Scheme}://{request.Host}", StringComparison.OrdinalIgnoreCase));
+    };
+});
 
 // Server-rendered account pages (static SSR; the rest of the interface is the separate client).
 builder.Services.AddRazorComponents();

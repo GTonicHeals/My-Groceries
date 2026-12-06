@@ -53,6 +53,21 @@ Set these as `environment` entries in `docker-compose.yml` (nested settings use 
 Without `Cookies__RequireHttps=false`, the sign-in pages fail over plain HTTP unless the proxy sends
 `X-Forwarded-Proto: https`.
 
+### Passkeys
+
+Once signed in, open **Settings → Manage passkeys** to add a passkey on each device (phone, laptop), rename it or
+remove it. The sign-in page then offers **Sign in with a passkey** next to the password, which always keeps working.
+
+A passkey belongs to the hostname it was added on (its WebAuthn relying party). By default that is the hostname
+in the browser's address bar, so the proxy must pass the original `Host` header through (`tailscale serve` and Caddy
+do). **If you change the hostname, existing passkeys stop working:** sign in with your password and add your
+passkeys again (see [ADR 0001](docs/adr/0001-self-hosted-with-a-local-receipt-model.md)). Passkeys need HTTPS
+(`http://localhost` is the browsers' only exception).
+
+| Setting | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `Passkeys__ServerDomain` | a domain, e.g. `groceries.example.com` | the request's hostname | Pins the relying party instead of taking it from each request. It must be the hostname you serve on or a parent domain of it. Changing it has the same effect as changing the hostname. |
+
 ### Backup
 
 Back up the `mygroceries-data` volume (`/app/App_Data` in the container). It holds the SQLite database **and**

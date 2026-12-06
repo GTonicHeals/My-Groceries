@@ -34,17 +34,22 @@ public static class AccountForms
         HttpClient client, string path, string formName, Dictionary<string, string> fields)
     {
         var html = await client.GetStringAsync(path);
-        // Several forms may exist on one page; pick the one whose _handler names this form.
-        var form = Regex.Matches(html, "<form[^>]*>.*?</form>", RegexOptions.Singleline)
-            .Select(m => m.Value)
-            .FirstOrDefault(f => Regex.IsMatch(f, $"name=\"_handler\"[^>]*value=\"{formName}\"|value=\"{formName}\"[^>]*name=\"_handler\""))
-            ?? throw new InvalidOperationException($"{path} has no form named '{formName}'.");
-
-        var body = HiddenFields(form);
+        var body = FormHiddenFields(html, formName);
         foreach (var (k, v) in fields)
             body[k] = v;
 
         return await client.PostAsync(path, new FormUrlEncodedContent(body));
+    }
+
+    /// <summary>The hidden input values of the form named <paramref name="formName"/> in a page.</summary>
+    public static Dictionary<string, string> FormHiddenFields(string html, string formName)
+    {
+        // Several forms may exist on one page; pick the one whose _handler names this form.
+        var form = Regex.Matches(html, "<form[^>]*>.*?</form>", RegexOptions.Singleline)
+            .Select(m => m.Value)
+            .FirstOrDefault(f => Regex.IsMatch(f, $"name=\"_handler\"[^>]*value=\"{formName}\"|value=\"{formName}\"[^>]*name=\"_handler\""))
+            ?? throw new InvalidOperationException($"The page has no form named '{formName}'.");
+        return HiddenFields(form);
     }
 
     /// <summary>The hidden input values of an HTML fragment, by name.</summary>

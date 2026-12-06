@@ -1,4 +1,4 @@
-/* Plain styling for the server-rendered account pages (sign in, sign up). Colours match src/theme/global.css. */
+/* Plain styling for the server-rendered account pages (sign in, sign up, passkeys). Colours match src/theme/global.css. */
 :root {
     --bg: #f5f7f2;
     --surface: #ffffff;
@@ -102,3 +102,16 @@ a { color: var(--primary); }
 .alert-success { border-color: var(--success); color: var(--success); }
 .text-danger, .validation-message { color: var(--danger); font-size: .85rem; }
 ul.validation-errors { margin: 0 0 1rem; padding-left: 1.25rem; }
+
+.btn-danger { border-color: var(--danger); color: var(--danger); }
+.btn:disabled { opacity: .6; cursor: default; }
+.auth-or { text-align: center; color: var(--muted); font-size: .85rem; margin: .75rem 0; }
+.auth-card h2 { font-size: 1.15rem; margin: 1.5rem 0 .75rem; }
+
+/* Passkeys page: one row per passkey, its name editable in place. */
+.passkey-list { list-style: none; margin: 0; padding: 0; }
+.passkey { border: 1px solid var(--border); border-radius: 8px; padding: .75rem; margin-bottom: .75rem; }
+.passkey-rename { display: grid; grid-template-columns: 1fr auto; gap: .5rem; align-items: end; }
+.passkey-rename .form-label { grid-column: 1 / -1; margin-bottom: 0; }
+.passkey-meta { display: flex; justify-content: space-between; align-items: center; margin-top: .5rem; color: var(--muted); font-size: .85rem; }
+.passkey-meta form { margin: 0; }
