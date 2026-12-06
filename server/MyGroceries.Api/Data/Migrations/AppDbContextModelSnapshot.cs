@@ -375,6 +375,13 @@ namespace MyGroceries.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Package");
+
                     b.Property<int?>("ChainId")
                         .HasColumnType("INTEGER");
 

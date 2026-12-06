@@ -6,7 +6,7 @@ import { useConfirmReceipt, useReceipt, useReceiptProposal } from "../../api/rec
 import { useStores } from "../../api/stores";
 import type { MatchedLine, ReceiptProposal, Store } from "../../api/types";
 import c from "../catalog/catalog.module.css";
-import { ReceiptLineMatch, type LineMatch } from "./ReceiptLineMatch";
+import { ReceiptLineMatch, defaultBasis, type LineMatch } from "./ReceiptLineMatch";
 import s from "./receipts.module.css";
 
 /**
@@ -66,7 +66,8 @@ function ConfirmForm({ receiptId, proposal, stores }: ConfirmFormProps) {
     const product = products.data?.find((p) => p.items.some((item) => item.id === suggested.itemId));
     const item = product?.items.find((it) => it.id === suggested.itemId);
     if (!product || !item) return null;
-    return { item, product, price: suggested.price === null ? "" : String(suggested.price), basis: "Package", auto: true };
+    const price = suggested.price === null ? "" : String(suggested.price);
+    return { item, product, price, basis: suggested.basis ?? defaultBasis(suggested, product, item), auto: true };
   });
   const [problem, setProblem] = useState<string | null>(null);
 

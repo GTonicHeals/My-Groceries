@@ -204,13 +204,15 @@ export interface Receipt {
 /**
  * One receipt line to match, with `price`: what was paid for one (after its discount or member price, divided by
  * the quantity). `itemId` is the Item remembered for this text (its Receipt name) at the Store's Chain: the line is
- * auto-matched to it. Null when nothing is remembered.
+ * auto-matched to it. Null when nothing is remembered. `basis` is what that Receipt name's price was per when last
+ * confirmed (per kg for a weighed line); null with `itemId`.
  */
 export interface ProposedLine {
   text: string;
   quantity: number | null;
   price: number | null;
   itemId: number | null;
+  basis: PriceBasis | null;
 }
 
 /**

@@ -164,6 +164,61 @@ public sealed class ReceiptNamesApiTests(ApiTestHostFixture fixture) : IClassFix
         Suggested(await ProposalAsync(client, await ReadAsync(client, parsed))).Should().Equal(better);
     }
 
+    // ---- The basis a line is priced per ----
+
+    private static string?[] SuggestedBases(JsonElement proposal) =>
+        proposal.GetProperty("lines").EnumerateArray()
+            .Select(l => l.GetProperty("basis").ValueKind == JsonValueKind.Null ? null : l.GetProperty("basis").GetString()).ToArray();
+
+    /// <summary>Bananas counted by weight and sold each, one about 120 g.</summary>
+    private static async Task<(int ProductId, int ItemId)> BananasSoldEachAsync(HttpClient client)
+    {
+        var product = Id(await CatalogApiTests.CreateProductAsync(client, "Bananas", "Weight"));
+        var res = await client.PostAsJsonAsync(
+            $"/api/products/{product}/items", new { name = "Banana", packageSize = 1, soldAs = "Count", conversion = 0.12 });
+        res.StatusCode.Should().Be(HttpStatusCode.Created);
+        return (product, Id(await res.Content.ReadFromJsonAsync<JsonElement>()));
+    }
+
+    [Fact]
+    public async Task A_weighed_line_confirmed_per_kg_gets_the_Unit_price_per_kg_and_a_later_receipt_proposes_per_kg_again()
+    {
+        var client = await Host.SignedInClientAsync();
+        var maxi = Id(await StoreManagementApiTests.AddChainAsync(client, "Maxi"));
+        var store = await StoreAsync(client, "Maxi Laurier", maxi);
+        var (bananaProduct, bananas) = await BananasSoldEachAsync(client);
+        var weighed = Receipt("MAXI", new ReceiptLine("BANANES", 1.234m, 2.12m, null));
+        var first = await ReadAsync(client, weighed);
+        var proposal = await ProposalAsync(client, first);
+        proposal.GetProperty("lines")[0].GetProperty("price").GetDecimal().Should().Be(1.72m);
+        SuggestedBases(proposal).Should().Equal((string?)null);
+
+        await ConfirmAsync(client, first, store, Line(0, bananas, 1.72m, "Kg"));
+
+        var sighting = (await client.GetFromJsonAsync<JsonElement>($"/api/products/{bananaProduct}/sightings")).EnumerateArray().Single();
+        sighting.GetProperty("basis").GetString().Should().Be("Kg");
+        sighting.GetProperty("unitPrice").GetDecimal().Should().Be(1.72m);
+        var later = await ProposalAsync(client, await ReadAsync(client, weighed));
+        Suggested(later).Should().Equal(bananas);
+        SuggestedBases(later).Should().Equal("Kg");
+    }
+
+    [Fact]
+    public async Task A_line_confirmed_per_package_is_proposed_per_package_and_changing_the_basis_is_remembered()
+    {
+        var client = await Host.SignedInClientAsync();
+        var store = await StoreAsync(client, "Corner shop");
+        var (_, bananas) = await BananasSoldEachAsync(client);
+        var parsed = Receipt("CORNER SHOP", Plain("BANANE", 0.25m));
+        await ConfirmAsync(client, await ReadAsync(client, parsed), store, Line(0, bananas, 0.25m));
+
+        var again = await ReadAsync(client, parsed);
+        SuggestedBases(await ProposalAsync(client, again)).Should().Equal("Package");
+        await ConfirmAsync(client, again, store, Line(0, bananas, 1.72m, "Kg"));
+
+        SuggestedBases(await ProposalAsync(client, await ReadAsync(client, parsed))).Should().Equal("Kg");
+    }
+
     // ---- Lifecycle ----
 
     [Fact]

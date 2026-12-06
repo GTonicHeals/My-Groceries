@@ -121,6 +121,20 @@ describe("Confirming a receipt", () => {
     expect(api.confirmations[0].body.lines).toEqual([{ line: 1, itemId: 21, price: 1.74, basis: "Kg" }]);
   });
 
+  it("prices a line with a fractional quantity per kg by default, as it was weighed", async () => {
+    const api = open({ headerStores: { 7: 1 } });
+    await screen.findByRole("option", { name: "Maxi Laurier" });
+
+    const bananaLine = await match("BANANES", "banana", "Bananas");
+    expect(within(bananaLine).getByLabelText("Per")).toHaveDisplayValue("kg");
+    expect(within(await line("NATRL 2% 2L")).getByText(/4\.99 each/)).toBeInTheDocument();
+    expect(within(bananaLine).queryByText(/each/)).not.toBeInTheDocument();
+    await confirm();
+
+    await screen.findByRole("heading", { name: "Trips" });
+    expect(api.confirmations[0].body.lines).toEqual([{ line: 1, itemId: 21, price: 1.74, basis: "Kg" }]);
+  });
+
   it("lets a matched line be skipped again", async () => {
     const api = open({ headerStores: { 7: 1 } });
     await screen.findByRole("option", { name: "Maxi Laurier" });

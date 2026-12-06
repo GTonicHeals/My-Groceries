@@ -5,7 +5,7 @@ import App from "../../App";
 import { itemFixture, productFixture } from "../../test/catalogApi";
 import { fakeGeolocation } from "../../test/fakeGeolocation";
 import { accountApi, maxi, milk } from "../../test/offline";
-import { parsedReceiptFixture, receiptFixture, receiptsApi } from "../../test/receiptsApi";
+import { parsedReceiptFixture, receiptFixture, receiptsApi, type RememberedName } from "../../test/receiptsApi";
 import { renderWithProviders } from "../../test/render";
 import { server } from "../../test/server";
 import { storeFixture } from "../../test/sightingsApi";
@@ -20,7 +20,7 @@ const bananas = () =>
   });
 
 /** Receipt #7 at Maxi Laurier, whose Chain remembers "NATRL 2% 2L" as the Natrel milk (Item 11). */
-function open({ remembered = { 1: { "NATRL 2% 2L": 11 } } }: { remembered?: Record<number, Record<string, number>> } = {}) {
+function open({ remembered = { 1: { "NATRL 2% 2L": 11 } } }: { remembered?: Record<number, Record<string, RememberedName>> } = {}) {
   accountApi("sam", { products: [milk(), bananas()], stores: [maxi(), iga()] });
   const api = receiptsApi({
     receipts: [receiptFixture({ id: 7, status: "Read", parsed: parsedReceiptFixture() })],
@@ -49,6 +49,21 @@ describe("Auto-matched receipt lines", () => {
 
     await screen.findByRole("heading", { name: "Trips" });
     expect(api.confirmations[0].body.lines).toEqual([{ line: 0, itemId: 11, price: 4.99, basis: "Package" }]);
+  });
+
+  it("proposes the basis the Receipt name was last confirmed per", async () => {
+    const api = open({ remembered: { 1: { "NATRL 2% 2L": 11, BANANES: { itemId: 21, basis: "Kg" } } } });
+
+    const bananaLine = await line("BANANES");
+    expect(await within(bananaLine).findByText("Matched automatically")).toBeInTheDocument();
+    expect(within(bananaLine).getByLabelText("Per")).toHaveDisplayValue("kg");
+    await confirm();
+
+    await screen.findByRole("heading", { name: "Trips" });
+    expect(api.confirmations[0].body.lines).toEqual([
+      { line: 0, itemId: 11, price: 4.99, basis: "Package" },
+      { line: 1, itemId: 21, price: 1.74, basis: "Kg" },
+    ]);
   });
 
   it("lets the user skip an auto-matched line", async () => {

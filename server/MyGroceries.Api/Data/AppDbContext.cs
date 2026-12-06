@@ -110,6 +110,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
         builder.Entity<ReceiptName>(e =>
         {
             e.Property(x => x.Text).HasMaxLength(ReceiptName.TextMaxLength);
+            e.Property(x => x.Basis).HasConversion<string>().HasMaxLength(16).HasDefaultValue(PriceBasis.Package);
             // Removing a Chain, a Store or an Item removes its Receipt names (they never block the removal).
             e.HasOne<Chain>().WithMany().HasForeignKey(x => x.ChainId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<Store>().WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.Cascade);

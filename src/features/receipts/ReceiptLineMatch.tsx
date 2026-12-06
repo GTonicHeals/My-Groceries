@@ -20,6 +20,19 @@ export interface LineMatch {
 
 const quantity = new Intl.NumberFormat("en", { maximumFractionDigits: 3, useGrouping: false });
 
+/** A line whose quantity is not a whole number was weighed (1.234 kg of bananas), so its price is per kg or L. */
+const weighed = (line: ProposedLine) => line.quantity !== null && !Number.isInteger(line.quantity);
+
+/**
+ * What a line's price is per until the user says: per kg or L for a weighed line, by the Measure the Item is sold
+ * by (or its Product's, for an Item sold each but counted by weight); otherwise per package.
+ */
+export function defaultBasis(line: ProposedLine, product: Product, item: Item): PriceBasis {
+  if (!weighed(line)) return "Package";
+  const measure = item.soldAs !== "Count" ? item.soldAs : product.measure;
+  return measure === "Weight" ? "Kg" : measure === "Volume" ? "L" : "Package";
+}
+
 interface ReceiptLineMatchProps {
   line: ProposedLine;
   match: LineMatch | null;
@@ -38,7 +51,7 @@ export function ReceiptLineMatch({ line, match, onChange }: ReceiptLineMatchProp
   const choices = searching ? (products.data ?? []).flatMap((product) => product.items.map((item) => ({ item, product }))) : [];
 
   const choose = (item: Item, product: Product) => {
-    onChange({ item, product, price: line.price === null ? "" : String(line.price), basis: "Package", auto: false });
+    onChange({ item, product, price: line.price === null ? "" : String(line.price), basis: defaultBasis(line, product, item), auto: false });
     setSearch("");
   };
 
@@ -47,7 +60,7 @@ export function ReceiptLineMatch({ line, match, onChange }: ReceiptLineMatchProp
       <legend className={s.lineText}>{line.text}</legend>
       <span className={c.meta}>
         {line.quantity === null ? "Quantity not read" : `Qty ${quantity.format(line.quantity)}`}
-        {line.price !== null && ` · ${money(line.price)} each`}
+        {line.price !== null && ` · ${money(line.price)} ${weighed(line) ? "per unit weighed" : "each"}`}
       </span>
       {match ? (
         <>
