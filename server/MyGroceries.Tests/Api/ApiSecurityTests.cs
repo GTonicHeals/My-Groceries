@@ -28,6 +28,7 @@ public sealed class ApiSecurityTests(ApiTestHostFixture fixture) : IClassFixture
         { "POST", "/api/products/1/items" },
         { "GET", "/api/items/1" },
         { "GET", "/api/items/by-barcode/0059749893133" },
+        { "GET", "/api/barcode-lookup/0059749893133" },
         { "PUT", "/api/items/1" },
         { "DELETE", "/api/items/1" },
         { "GET", "/api/stores" },

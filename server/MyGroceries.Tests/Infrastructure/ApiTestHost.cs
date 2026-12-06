@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using MyGroceries.Data;
+using MyGroceries.Features.BarcodeLookup.Services;
 
 namespace MyGroceries.Tests.Infrastructure;
 
@@ -48,6 +49,8 @@ public sealed class ApiTestHost : IDisposable
             {
                 services.RemoveAll<TimeProvider>();
                 services.AddSingleton<TimeProvider>(Clock);
+                services.RemoveAll<IBarcodeLookup>();
+                services.AddSingleton<IBarcodeLookup>(Barcodes);
             });
         });
     }
@@ -58,6 +61,9 @@ public sealed class ApiTestHost : IDisposable
     /// <see cref="FixedTimeProvider.Advance"/>.
     /// </summary>
     public FixedTimeProvider Clock { get; } = new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+
+    /// <summary>The fake barcode lookup standing in for Open Food Facts: teach it barcodes with <see cref="FakeBarcodeLookup.Know"/>.</summary>
+    public FakeBarcodeLookup Barcodes { get; } = new();
 
     /// <summary>The app's services (for inspecting what the app registered, such as its routes).</summary>
     public IServiceProvider Services => _factory.Services;

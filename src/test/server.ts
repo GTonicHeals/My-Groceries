@@ -13,5 +13,7 @@ export const server = setupServer(
   http.get("/api/products/:id/cut-offs", ({ params }) => HttpResponse.json(noHistoryFixture(Number(params.id)))),
   http.get("/api/stores", () => HttpResponse.json([])),
   http.get("/api/products/:id/sightings", () => HttpResponse.json([])),
+  // Nothing known about any barcode, unless a test teaches it some (see barcodeLookupApi).
+  http.get("/api/barcode-lookup/:code", () => new HttpResponse(null, { status: 204 })),
   http.get("/api/antiforgery/token", () => HttpResponse.json({ token: "test-csrf-token" })),
 );

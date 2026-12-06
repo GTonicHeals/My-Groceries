@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { useAddItem, useCreateProduct, useProducts } from "../../api/catalog";
+import { useBarcodeSuggestions } from "../../api/barcodeLookup";
 import { errorText } from "../../api/client";
 import type { ItemInput, Measure, Product } from "../../api/types";
 import { ItemForm } from "../catalog/ItemForm";
@@ -16,6 +17,8 @@ const MEASURES: Measure[] = ["Weight", "Volume", "Count"];
  */
 export function AssignBarcode({ barcode, onCancel }: { barcode: string; onCancel(): void }) {
   const [product, setProduct] = useState<Product | null>(null);
+  // Start the lookup now, while a Product is being chosen; the new-Item form reads the same cached answer.
+  useBarcodeSuggestions(barcode);
 
   return (
     <section>
@@ -115,16 +118,50 @@ function NewProduct({ initialName, onCreated }: { initialName: string; onCreated
 function NewItem({ product, barcode, onBack }: { product: Product; barcode: string; onBack(): void }) {
   const navigate = useNavigate();
   const addItem = useAddItem(product.id);
+  // The form reads its starting values only when it mounts, so it waits for the lookup (which can be skipped).
+  const lookup = useBarcodeSuggestions(barcode);
+  const [skipped, setSkipped] = useState(false);
   const save = async (input: ItemInput) => {
     const item = await addItem.mutateAsync(input);
     navigate(recordPathFor(product.id, item.id));
   };
 
+  const waiting = lookup.isPending && !skipped;
+  const suggestion = skipped ? null : (lookup.data ?? null);
+  // A size is prefilled only when it is in the Product's own Measure; anything else stays a hint to read.
+  const sizeFits = suggestion?.size != null && suggestion.measure === product.measure;
+
   return (
     <div className={c.card}>
       <h2 className={c.cardTitle}>New Item for {product.name}</h2>
-      {/* The form takes its starting values here: the barcode now, a lookup's suggestions later. */}
-      <ItemForm measure={product.measure} initial={{ barcode }} onSave={save} onCancel={onBack} />
+      {waiting ? (
+        <div role="status" className={c.actions}>
+          <span>Looking up…</span>
+          <button type="button" className={c.secondary} onClick={() => setSkipped(true)}>
+            Type it myself
+          </button>
+        </div>
+      ) : (
+        <>
+          {suggestion && (
+            <p className={c.hint}>
+              Suggested from Open Food Facts; check it against the package.
+              {suggestion.quantity && !sizeFits && ` Open Food Facts lists the quantity as ${suggestion.quantity}.`}
+            </p>
+          )}
+          <ItemForm
+            measure={product.measure}
+            initial={{
+              barcode,
+              name: suggestion?.name ?? undefined,
+              brand: suggestion?.brand ?? undefined,
+              ...(sizeFits ? { soldAs: product.measure, packageSize: suggestion.size! } : {}),
+            }}
+            onSave={save}
+            onCancel={onBack}
+          />
+        </>
+      )}
     </div>
   );
 }

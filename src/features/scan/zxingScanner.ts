@@ -19,7 +19,12 @@ export const zxingScanner: BarcodeScanner = {
       throw new Error("This browser cannot use the camera here (it needs a secure connection). Type the barcode instead.");
     try {
       const { BrowserMultiFormatReader } = await import("@zxing/browser");
-      const controls = await new BrowserMultiFormatReader().decodeFromConstraints(
+      const { BarcodeFormat, DecodeHintType } = await import("@zxing/library");
+      // Grocery barcodes only: fewer formats to try is faster and rules out misreads as other symbologies.
+      const hints = new Map<import("@zxing/library").DecodeHintType, unknown>([
+        [DecodeHintType.POSSIBLE_FORMATS, [BarcodeFormat.EAN_13, BarcodeFormat.EAN_8, BarcodeFormat.UPC_A, BarcodeFormat.UPC_E]],
+      ]);
+      const controls = await new BrowserMultiFormatReader(hints).decodeFromConstraints(
         { video: { facingMode: { ideal: "environment" } } },
         video,
         (result) => {

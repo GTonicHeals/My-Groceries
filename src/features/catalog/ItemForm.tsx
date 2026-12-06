@@ -9,8 +9,11 @@ interface ItemFormProps {
   measure: Measure;
   /** The Item being edited; omit to add a new one. */
   item?: Item;
-  /** Starting values for a new Item (a scanned barcode, later a suggestion from a lookup). Ignored when editing. */
-  initial?: Partial<Pick<ItemInput, "name" | "brand" | "barcode">>;
+  /**
+   * Starting values for a new Item (a scanned barcode, a lookup's suggestions), read once when the form mounts.
+   * `packageSize` is in the base unit of `soldAs`. Ignored when editing.
+   */
+  initial?: Partial<Pick<ItemInput, "name" | "brand" | "barcode" | "soldAs" | "packageSize">>;
   /** Saves the Item (size and conversion in base units). Rejects with an ApiError the form shows. */
   onSave(input: ItemInput): Promise<unknown>;
   onCancel?(): void;
@@ -27,9 +30,13 @@ export function ItemForm({ measure, item, initial, onSave, onCancel }: ItemFormP
   const [name, setName] = useState(item?.name ?? initial?.name ?? "");
   const [brand, setBrand] = useState(item?.brand ?? initial?.brand ?? "");
   const [barcode, setBarcode] = useState(item?.barcode ?? initial?.barcode ?? "");
-  const [soldAs, setSoldAs] = useState<Measure>(item?.soldAs ?? measure);
+  const [soldAs, setSoldAs] = useState<Measure>(item?.soldAs ?? initial?.soldAs ?? measure);
   // The stored values as the form shows them (to six places, so reopening alters nothing).
-  const initialSize = item ? splitSize(item.packageSize, item.soldAs, 6) : { amount: "", unit: entryUnits(soldAs)[0] };
+  const initialSize = item
+    ? splitSize(item.packageSize, item.soldAs, 6)
+    : initial?.packageSize
+      ? splitSize(initial.packageSize, soldAs, 6)
+      : { amount: "", unit: entryUnits(soldAs)[0] };
   const initialConversion =
     item?.conversion != null ? splitSize(item.conversion, measure, 6) : { amount: "", unit: entryUnits(measure)[0] };
   const [amount, setAmount] = useState(initialSize.amount);

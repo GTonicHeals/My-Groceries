@@ -114,6 +114,15 @@ builder.Services.AddScoped<MyGroceries.Features.Stores.Services.StoreService>();
 builder.Services.AddScoped<MyGroceries.Features.Sightings.Services.SightingService>();
 builder.Services.AddScoped<MyGroceries.Features.Verdict.Services.VerdictService>();
 
+// Barcode suggestions come from Open Food Facts; the API tests replace IBarcodeLookup with a fake.
+builder.Services.AddHttpClient<MyGroceries.Features.BarcodeLookup.Services.IBarcodeLookup, MyGroceries.Features.BarcodeLookup.Services.OpenFoodFactsBarcodeLookup>(c =>
+{
+    c.BaseAddress = new Uri("https://world.openfoodfacts.org/");
+    c.Timeout = TimeSpan.FromSeconds(3);
+    // Names only the app: no personal contact details go to a third party.
+    c.DefaultRequestHeaders.UserAgent.ParseAdd("MyGroceries/1.0 (self-hosted)");
+});
+
 // Bound at startup, so a misspelt Registration:Mode stops the app instead of failing the first sign-in page.
 builder.Services.AddOptions<RegistrationOptions>()
     .Bind(builder.Configuration.GetSection(RegistrationOptions.SectionName))

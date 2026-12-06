@@ -48,6 +48,18 @@ export interface ItemInput {
   barcode: string | null;
 }
 
+/**
+ * What Open Food Facts suggests for a barcode. `size` is in the base unit of `measure` and present only when the
+ * `quantity` text was one number and one known unit.
+ */
+export interface BarcodeSuggestion {
+  name: string | null;
+  brand: string | null;
+  quantity: string | null;
+  size: number | null;
+  measure: Measure | null;
+}
+
 /** A grocery store the account has priced things at. Position is absent for a Store added by name. */
 export interface Store {
   id: number;
