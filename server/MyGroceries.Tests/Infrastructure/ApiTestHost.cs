@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using MyGroceries.Components.Account;
 using MyGroceries.Data;
 using MyGroceries.Features.BarcodeLookup.Services;
 
@@ -76,6 +77,7 @@ public sealed class ApiTestHost : IDisposable
                 services.AddSingleton<IEmailSender<AppUser>>(Mail);
             });
         });
+        Mail.WaitForQueue = () => Services.GetRequiredService<AccountEmailQueue>().WhenIdleAsync(TimeSpan.FromSeconds(10));
     }
 
     /// <summary>

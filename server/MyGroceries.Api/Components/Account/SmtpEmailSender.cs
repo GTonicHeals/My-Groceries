@@ -70,8 +70,9 @@ internal sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Sm
         }
         catch (SmtpCommandException ex)
         {
-            // Protocol-level refusal (mailbox unavailable, policy). The body, and so the link, is never logged.
-            logger.LogError(ex, "SMTP command failed sending '{Subject}': {StatusCode} {ErrorCode}", subject, ex.StatusCode, ex.ErrorCode);
+            // Protocol-level refusal (mailbox unavailable, policy). Codes only: the server's message can quote the
+            // recipient, and the body (the link) is never logged.
+            logger.LogError("SMTP command failed sending '{Subject}': {StatusCode} {ErrorCode}", subject, ex.StatusCode, ex.ErrorCode);
             throw;
         }
         catch (Exception ex) when (ex is SmtpProtocolException or System.Net.Sockets.SocketException or TimeoutException)

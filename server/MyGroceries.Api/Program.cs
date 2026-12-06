@@ -162,6 +162,9 @@ if (emailConfigured)
 else
     builder.Services.AddSingleton<IEmailSender<AppUser>, IdentityNoOpEmailSender>();
 builder.Services.AddScoped<AccountEmails>();
+// Account emails go out in the background, so a page's reply never depends on the address or on the relay.
+builder.Services.AddSingleton<AccountEmailQueue>();
+builder.Services.AddHostedService<AccountEmailWorker>();
 
 builder.Services.AddIdentityCore<AppUser>(options =>
     {

@@ -7,27 +7,31 @@ using MyGroceries.Data;
 namespace MyGroceries.Components.Account;
 
 /// <summary>
-/// Sends the account emails with SMTP on: a link to confirm the email, a link to reset the password. Each link carries
-/// an Identity token (the default token providers), Base64Url-encoded for the URL; <see cref="DecodeToken"/> reverses it.
-/// Links are built on the configured <c>App:PublicUrl</c>, never on the request's Host header.
+/// Turns a queued <see cref="AccountEmailRequest"/> into mail (run by <see cref="AccountEmailWorker"/>): a link to
+/// confirm the email, or a link to reset the password. Each link carries an Identity token (the default token
+/// providers), Base64Url-encoded for the URL; <see cref="DecodeToken"/> reverses it. Links are built on the configured
+/// <c>App:PublicUrl</c>, never on the request's Host header.
 /// </summary>
 internal sealed class AccountEmails(UserManager<AppUser> users, IEmailSender<AppUser> sender, IOptions<PublicUrlOptions> publicUrl)
 {
     public const string ConfirmEmailPath = "Account/ConfirmEmail";
     public const string ResetPasswordPath = "Account/ResetPassword";
 
-    public async Task SendConfirmationAsync(AppUser user)
+    /// <summary>
+    /// Sends the email if it applies: a confirmation only to an account whose email is unconfirmed, a reset link only
+    /// to a confirmed one (the one address proven to belong to the account). An unknown email gets nothing.
+    /// </summary>
+    public async Task SendAsync(AccountEmailRequest request)
     {
-        var token = await users.GenerateEmailConfirmationTokenAsync(user);
-        var link = Link(ConfirmEmailPath, new() { ["userId"] = await users.GetUserIdAsync(user), ["code"] = EncodeToken(token) });
-        await sender.SendConfirmationLinkAsync(user, (await users.GetEmailAsync(user))!, link);
-    }
+        var user = await users.FindByEmailAsync(request.Email);
+        if (user is null)
+            return;
+        var confirmed = await users.IsEmailConfirmedAsync(user);
 
-    public async Task SendPasswordResetAsync(AppUser user)
-    {
-        var token = await users.GeneratePasswordResetTokenAsync(user);
-        var link = Link(ResetPasswordPath, new() { ["code"] = EncodeToken(token) });
-        await sender.SendPasswordResetLinkAsync(user, (await users.GetEmailAsync(user))!, link);
+        if (request.Kind == AccountEmailKind.Confirmation && !confirmed)
+            await SendConfirmationAsync(user);
+        else if (request.Kind == AccountEmailKind.PasswordReset && confirmed)
+            await SendPasswordResetAsync(user);
     }
 
     /// <summary>The token a link carried, or null when the link was mangled.</summary>
@@ -43,6 +47,20 @@ internal sealed class AccountEmails(UserManager<AppUser> users, IEmailSender<App
         {
             return null;
         }
+    }
+
+    private async Task SendConfirmationAsync(AppUser user)
+    {
+        var token = await users.GenerateEmailConfirmationTokenAsync(user);
+        var link = Link(ConfirmEmailPath, new() { ["userId"] = await users.GetUserIdAsync(user), ["code"] = EncodeToken(token) });
+        await sender.SendConfirmationLinkAsync(user, (await users.GetEmailAsync(user))!, link);
+    }
+
+    private async Task SendPasswordResetAsync(AppUser user)
+    {
+        var token = await users.GeneratePasswordResetTokenAsync(user);
+        var link = Link(ResetPasswordPath, new() { ["code"] = EncodeToken(token) });
+        await sender.SendPasswordResetLinkAsync(user, (await users.GetEmailAsync(user))!, link);
     }
 
     private static string EncodeToken(string token) => WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(token));

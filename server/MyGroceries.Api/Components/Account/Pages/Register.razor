@@ -11,7 +11,7 @@
 @inject IdentityRedirectManager RedirectManager
 @inject IOptions<RegistrationOptions> Registration
 @inject IOptions<EmailOptions> Email
-@inject AccountEmails AccountEmails
+@inject AccountEmailQueue MailQueue
 
 <PageTitle>Create an account</PageTitle>
 
@@ -97,7 +97,8 @@ else
         if (Email.Value.IsConfigured)
         {
             // Signed in only once the email is confirmed.
-            await AccountEmails.SendConfirmationAsync(user);
+            // Sent in the background: a failing relay does not fail the sign-up (the link can be sent again).
+            MailQueue.Enqueue(AccountEmailKind.Confirmation, Input.Email);
             awaitingConfirmation = true;
             return;
         }

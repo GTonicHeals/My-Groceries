@@ -36,7 +36,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
 
         register.StatusCode.Should().Be(HttpStatusCode.OK);
         (await register.Content.ReadAsStringAsync()).Should().Contain("Check your email");
-        Host.Mail.SentTo(email).Should().ContainSingle().Which.Kind.Should().Be(EmailKind.Confirmation);
+        (await Host.Mail.SentToAsync(email)).Should().ContainSingle().Which.Kind.Should().Be(EmailKind.Confirmation);
         (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
@@ -61,7 +61,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         await AccountForms.RegisterAsync(Host.CreateClient(), email);
         var client = Host.CreateClient();
 
-        var confirm = await client.GetAsync(OnThisHost(Host.Mail.LatestLink(email, EmailKind.Confirmation)));
+        var confirm = await client.GetAsync(OnThisHost(await Host.Mail.LatestLinkAsync(email, EmailKind.Confirmation)));
 
         confirm.StatusCode.Should().Be(HttpStatusCode.OK);
         (await confirm.Content.ReadAsStringAsync()).Should().Contain("Email confirmed");
@@ -77,7 +77,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
     {
         var email = ApiTestHost.NewEmail();
         await AccountForms.RegisterAsync(Host.CreateClient(), email);
-        var link = Host.Mail.LatestLink(email, EmailKind.Confirmation);
+        var link = await Host.Mail.LatestLinkAsync(email, EmailKind.Confirmation);
 
         var confirm = await Host.CreateClient().GetAsync(OnThisHost(link.Replace("code=", "code=AAAA")));
 
@@ -95,21 +95,26 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         var resend = await ResendConfirmationAsync(Host.CreateClient(), email);
 
         (await resend.Content.ReadAsStringAsync()).Should().Contain(ResendReply);
-        Host.Mail.SentTo(email).Should().HaveCount(2).And.OnlyContain(m => m.Kind == EmailKind.Confirmation);
-        await Host.CreateClient().GetAsync(OnThisHost(Host.Mail.LatestLink(email, EmailKind.Confirmation)));
+        (await Host.Mail.SentToAsync(email)).Should().HaveCount(2).And.OnlyContain(m => m.Kind == EmailKind.Confirmation);
+        await Host.CreateClient().GetAsync(OnThisHost(await Host.Mail.LatestLinkAsync(email, EmailKind.Confirmation)));
         AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email)).Should().Be("/");
     }
 
     [Fact]
     public async Task Resending_to_an_unknown_email_gives_the_same_reply_and_sends_nothing()
     {
-        var email = ApiTestHost.NewEmail();
+        var known = ApiTestHost.NewEmail();
+        await Host.CreateAccountAsync(known, emailConfirmed: false);
+        var unknown = ApiTestHost.NewEmail();
 
-        var resend = await ResendConfirmationAsync(Host.CreateClient(), email);
+        var forKnown = await ResendConfirmationAsync(Host.CreateClient(), known);
+        var forUnknown = await ResendConfirmationAsync(Host.CreateClient(), unknown);
 
-        resend.StatusCode.Should().Be(HttpStatusCode.OK);
-        (await resend.Content.ReadAsStringAsync()).Should().Contain(ResendReply);
-        Host.Mail.SentTo(email).Should().BeEmpty();
+        forUnknown.StatusCode.Should().Be(HttpStatusCode.OK).And.Be(forKnown.StatusCode);
+        (await forUnknown.Content.ReadAsStringAsync()).Should().Contain(ResendReply);
+        Reply(await forUnknown.Content.ReadAsStringAsync()).Should().Be(Reply(await forKnown.Content.ReadAsStringAsync()));
+        (await Host.Mail.SentToAsync(unknown)).Should().BeEmpty();
+        (await Host.Mail.SentToAsync(known)).Should().ContainSingle();
     }
 
     [Fact]
@@ -131,7 +136,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
 
         var forgot = await ForgotPasswordAsync(Host.CreateClient(), email);
         (await forgot.Content.ReadAsStringAsync()).Should().Contain(ForgotReply);
-        var reset = await ResetPasswordAsync(Host.CreateClient(), Host.Mail.LatestLink(email, EmailKind.PasswordReset), email);
+        var reset = await ResetPasswordAsync(Host.CreateClient(), await Host.Mail.LatestLinkAsync(email, EmailKind.PasswordReset), email);
 
         reset.StatusCode.Should().Be(HttpStatusCode.OK);
         (await reset.Content.ReadAsStringAsync()).Should().Contain("Your password has been reset.");
@@ -150,10 +155,40 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         var forKnown = await ForgotPasswordAsync(Host.CreateClient(), known);
         var forUnknown = await ForgotPasswordAsync(Host.CreateClient(), unknown);
 
-        forUnknown.StatusCode.Should().Be(forKnown.StatusCode);
+        forUnknown.StatusCode.Should().Be(HttpStatusCode.OK).And.Be(forKnown.StatusCode);
         Reply(await forUnknown.Content.ReadAsStringAsync()).Should().Be(Reply(await forKnown.Content.ReadAsStringAsync()));
-        Host.Mail.SentTo(unknown).Should().BeEmpty();
-        Host.Mail.SentTo(known).Should().ContainSingle();
+        (await Host.Mail.SentToAsync(unknown)).Should().BeEmpty();
+        (await Host.Mail.SentToAsync(known)).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task When_sending_fails_forgot_password_still_gives_the_neutral_reply_and_later_mail_goes_out()
+    {
+        using var host = new ApiTestHost(ApiTestHost.SmtpSettings);
+        var email = ApiTestHost.NewEmail();
+        await host.CreateAccountAsync(email);
+        host.Mail.Fail = true;
+
+        var forgot = await ForgotPasswordAsync(host.CreateClient(), email);
+
+        forgot.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await forgot.Content.ReadAsStringAsync()).Should().Contain(ForgotReply);
+        (await host.Mail.SentToAsync(email)).Should().BeEmpty();
+        host.Mail.Fail = false;
+        await ForgotPasswordAsync(host.CreateClient(), email);
+        (await host.Mail.SentToAsync(email)).Should().ContainSingle("the queue keeps sending after a failure");
+    }
+
+    [Fact]
+    public async Task When_sending_fails_registering_still_asks_to_check_the_email()
+    {
+        using var host = new ApiTestHost(ApiTestHost.SmtpSettings);
+        host.Mail.Fail = true;
+
+        var register = await AccountForms.RegisterAsync(host.CreateClient(), ApiTestHost.NewEmail());
+
+        register.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await register.Content.ReadAsStringAsync()).Should().Contain("Check your email");
     }
 
     [Fact]
@@ -162,7 +197,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         var email = ApiTestHost.NewEmail();
         await Host.CreateAccountAsync(email);
         await ForgotPasswordAsync(Host.CreateClient(), email);
-        var link = Host.Mail.LatestLink(email, EmailKind.PasswordReset);
+        var link = await Host.Mail.LatestLinkAsync(email, EmailKind.PasswordReset);
         await ResetPasswordAsync(Host.CreateClient(), link, email);
 
         var again = await ResetPasswordAsync(Host.CreateClient(), link, email, "An0ther!Passw0rd");
@@ -180,7 +215,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         await Host.CreateAccountAsync(bob);
         await ForgotPasswordAsync(Host.CreateClient(), alice);
 
-        var reset = await ResetPasswordAsync(Host.CreateClient(), Host.Mail.LatestLink(alice, EmailKind.PasswordReset), bob);
+        var reset = await ResetPasswordAsync(Host.CreateClient(), await Host.Mail.LatestLinkAsync(alice, EmailKind.PasswordReset), bob);
 
         (await reset.Content.ReadAsStringAsync()).Should().Contain("Error: This password reset link is not valid.");
         AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), bob)).Should().Be("/");
@@ -201,7 +236,7 @@ public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<
         await ForgotPasswordAsync(forged, existing);
         await ResendConfirmationAsync(forged, registered);
 
-        var links = Host.Mail.SentTo(registered).Concat(Host.Mail.SentTo(existing)).Select(m => m.Link).ToList();
+        var links = (await Host.Mail.SentToAsync(registered)).Concat((await Host.Mail.SentToAsync(existing))).Select(m => m.Link).ToList();
         links.Should().HaveCount(3);
         links.Should().OnlyContain(link => link.StartsWith(ApiTestHost.PublicUrl + "/Account/"));
         links.Should().NotContain(link => link.Contains("attacker"));
@@ -320,7 +355,7 @@ public sealed class EmailWithoutSmtpTests(ApiTestHostFixture fixture) : IClassFi
 
         AccountForms.LocationPath(register).Should().Be("/");
         (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.OK);
-        Host.Mail.SentTo(email).Should().BeEmpty();
+        (await Host.Mail.SentToAsync(email)).Should().BeEmpty();
     }
 
     [Fact]

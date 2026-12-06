@@ -1,13 +1,11 @@
 @page "/Account/ResendEmailConfirmation"
 
 @using System.ComponentModel.DataAnnotations
-@using Microsoft.AspNetCore.Identity
-@using MyGroceries.Data
 
-@inject UserManager<AppUser> UserManager
-@inject AccountEmails AccountEmails
+@inject AccountEmailQueue MailQueue
 
-@* Only with SMTP configured (EmailPages). The reply is the same whether or not an account has the email. *@
+@* Only with SMTP configured (EmailPages). The reply, and its timing, are the same whether or not an account has the
+   email: the request is queued as typed and the mail goes out in the background (AccountEmailQueue). *@
 
 <PageTitle>Resend the email confirmation</PageTitle>
 
@@ -44,12 +42,10 @@ else
         Input ??= new();
     }
 
-    private async Task Resend()
+    private void Resend()
     {
-        var user = await UserManager.FindByEmailAsync(Input.Email);
-        if (user is not null && !await UserManager.IsEmailConfirmedAsync(user))
-            await AccountEmails.SendConfirmationAsync(user);
-
+        // Only an unconfirmed account will get a link (AccountEmails decides, in the background).
+        MailQueue.Enqueue(AccountEmailKind.Confirmation, Input.Email);
         sent = true;
     }
 
