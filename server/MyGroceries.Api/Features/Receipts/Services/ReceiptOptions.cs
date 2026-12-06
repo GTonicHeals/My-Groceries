@@ -32,6 +32,13 @@ public sealed class OllamaOptions
     /// </summary>
     public int ContextLength { get; set; } = 16384;
 
+    /// <summary>Throws, naming the setting, when a configured Ollama has a context length that is not positive.</summary>
+    public void EnsureValid()
+    {
+        if (ContextLength <= 0)
+            throw new InvalidOperationException($"Ollama:ContextLength must be a positive number of tokens, such as 16384 (now {ContextLength}).");
+    }
+
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Url);
 
     /// <summary>Ollama's address as a URI. Throws, naming the setting, when it is not an absolute http(s) address.</summary>
