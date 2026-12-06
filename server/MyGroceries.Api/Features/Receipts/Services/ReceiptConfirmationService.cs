@@ -130,8 +130,9 @@ public sealed class ReceiptConfirmationService(
     /// How a receipt prints its discount and member-price adjustments, worked out from its own numbers. When the line
     /// prices alone add up to the subtotal (within a cent per line) the adjustments are <see cref="AdjustmentStyle.InPrices"/>,
     /// as IGA prints them (checked first, so it wins when both readings match); when the prices less the adjustments
-    /// match, they are <see cref="AdjustmentStyle.Subtracted"/>. When neither matches (a dropped line), the reading
-    /// nearer the subtotal decides, the prices alone on a tie of distance no: a tie keeps Subtracted. With no subtotal
+    /// match, they are <see cref="AdjustmentStyle.Subtracted"/>. When neither matches (a dropped line), the style is
+    /// <see cref="AdjustmentStyle.InPrices"/> if the prices alone are strictly nearer the subtotal; a tie keeps
+    /// <see cref="AdjustmentStyle.Subtracted"/>. With no subtotal
     /// read, <see cref="AdjustmentStyle.Subtracted"/>. Pricing and the lines add-up check both use this one decision.
     /// </summary>
     public static AdjustmentStyle AdjustmentStyleOf(ParsedReceipt receipt)

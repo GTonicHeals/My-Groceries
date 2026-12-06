@@ -44,8 +44,8 @@ public static class ReceiptAddUp
     public static decimal LinesTolerance(ParsedReceipt receipt) => Cent * receipt.Lines.Count;
 
     /// <summary>
-    /// Lines vs. subtotal: what the lines come to in the given adjustment style (see <c>LinesCome</c>) against the printed subtotal, within a cent
-    /// per line.
+    /// Lines vs. subtotal: what the lines come to in the given adjustment style (see <c>LinesCome</c>) against the
+    /// printed subtotal, within a cent per line.
     /// Subtotal plus taxes vs. total, within a cent.
     /// Articles read vs. the printed item count, exactly.
     /// </summary>
