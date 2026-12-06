@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using MyGroceries;
 using MyGroceries.Api;
 using MyGroceries.ClientApp;
 using MyGroceries.Components;
@@ -252,6 +253,9 @@ app.UseForwardedHeaders();
 
 if (!app.Environment.IsDevelopment())
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
+
+// After the exception handler, which clears headers before rendering its error page.
+app.UseNoReferrer();
 
 // After the forwarded headers, so each client is limited by its own IP rather than the proxy's.
 app.UseRateLimiter();
