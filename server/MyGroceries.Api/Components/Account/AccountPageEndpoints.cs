@@ -4,10 +4,10 @@ using MyGroceries.Data;
 
 namespace MyGroceries.Components.Account;
 
-/// <summary>Account endpoints that are not pages.</summary>
-internal static class AccountEndpoints
+/// <summary>Endpoints under /Account that go with the account pages but are not pages themselves.</summary>
+internal static class AccountPageEndpoints
 {
-    public static IEndpointConventionBuilder MapAccountEndpoints(this IEndpointRouteBuilder endpoints)
+    public static IEndpointConventionBuilder MapAccountPageEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var accountGroup = endpoints.MapGroup("/Account");
 

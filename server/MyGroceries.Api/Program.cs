@@ -110,7 +110,10 @@ if (OperatingSystem.IsWindows())
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<MyGroceries.Features.Settings.Services.AccountSettingsService>();
 
-builder.Services.Configure<RegistrationOptions>(builder.Configuration.GetSection(RegistrationOptions.SectionName));
+// Bound at startup, so a misspelt Registration:Mode stops the app instead of failing the first sign-in page.
+builder.Services.AddOptions<RegistrationOptions>()
+    .Bind(builder.Configuration.GetSection(RegistrationOptions.SectionName))
+    .ValidateOnStart();
 
 // API JSON: camelCase (the default for web) with enums as their names.
 builder.Services.ConfigureHttpJsonOptions(o =>
@@ -175,7 +178,7 @@ app.UseAntiforgery();
 
 app.MapApi();
 app.MapRazorComponents<App>();
-app.MapAccountEndpoints();
+app.MapAccountPageEndpoints();
 app.MapClientApp();
 
 app.Run();

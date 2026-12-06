@@ -57,6 +57,16 @@ public sealed class RegistrationModeTests(ClosedRegistrationHostFixture fixture)
     }
 
     [Fact]
+    public void An_unknown_registration_mode_stops_the_app_at_startup()
+    {
+        using var host = new ApiTestHost(new Dictionary<string, string?> { ["Registration:Mode"] = "Sometimes" });
+
+        var start = () => host.CreateClient();
+
+        start.Should().Throw<InvalidOperationException>().WithMessage("*Sometimes*");
+    }
+
+    [Fact]
     public async Task With_registration_closed_existing_accounts_still_sign_in()
     {
         var email = ApiTestHost.NewEmail();

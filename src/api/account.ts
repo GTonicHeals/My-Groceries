@@ -6,7 +6,7 @@ export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: () => api<Me>("/me") });
 }
 
-export const SIGN_IN_PATH = "/Account/Login";
+const SIGN_IN_PATH = "/Account/Login";
 
 /** Signs out on the server (the antiforgery token as a form field), then leaves for the sign-in page. */
 export async function signOut(): Promise<void> {

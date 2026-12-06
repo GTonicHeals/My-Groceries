@@ -62,8 +62,6 @@ public sealed class ApiTestHost : IDisposable
     /// <summary>The app's web root (empty: the client is not built). Write an index.html here to serve one.</summary>
     public string WebRoot { get; }
 
-    public IServiceProvider Services => _factory.Services;
-
     /// <summary>An anonymous client that keeps cookies and does not follow redirects.</summary>
     public HttpClient CreateClient(bool https = false) => _factory.CreateClient(new WebApplicationFactoryClientOptions
     {
