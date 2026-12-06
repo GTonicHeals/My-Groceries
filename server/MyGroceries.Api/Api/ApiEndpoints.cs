@@ -7,14 +7,15 @@ namespace MyGroceries.Api;
 /// The JSON API behind the client. Every endpoint sits behind the Identity cookie
 /// (<c>RequireAuthorization</c>: 401/403, never a sign-in redirect) and works on the caller's own account,
 /// whose id comes from the authenticated principal (<see cref="AccountId"/>), never from the request.
-/// Mutations additionally validate antiforgery via <see cref="AntiforgeryFilter"/>. Feature areas are mapped
+/// Every non-GET/HEAD request additionally validates antiforgery, once for the whole group (<see cref="AntiforgeryFilter"/>). Feature areas are mapped
 /// one <c>Map&lt;Area&gt;</c> call each, in <c>Api/Endpoints/&lt;Area&gt;Endpoints.cs</c>.
 /// </summary>
 public static partial class ApiEndpoints
 {
     public static void MapApi(this WebApplication app)
     {
-        var api = app.MapGroup("/api").RequireAuthorization();
+        // The antiforgery check is on the group, not on each endpoint, so no write endpoint can forget it.
+        var api = app.MapGroup("/api").RequireAuthorization().AddEndpointFilter<AntiforgeryFilter>();
 
         // Hands the client a request token (and sets the antiforgery cookie); it echoes the token in the
         // X-CSRF-TOKEN header on every mutation. Safe GET, no state change.
@@ -26,6 +27,7 @@ public static partial class ApiEndpoints
 
         MapAccount(api);
         MapSettings(api);
+        MapCatalog(api);
 
         // An unknown /api path is a 404, not the client app's fallback page.
         api.MapFallback("{**path}", () => Results.NotFound());

@@ -1,0 +1,46 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./client";
+import type { Item, ItemInput, Measure, Product } from "./types";
+
+const PRODUCTS = ["products"] as const;
+
+/** The account's Products with their Items; with `search`, only those whose name or an Item's name or brand matches. */
+export function useProducts(search: string) {
+  const q = search.trim();
+  return useQuery({
+    queryKey: [...PRODUCTS, "list", q],
+    queryFn: () => api<Product[]>(q ? `/products?q=${encodeURIComponent(q)}` : "/products"),
+    placeholderData: keepPreviousData,
+  });
+}
+
+export function useProduct(id: number) {
+  return useQuery({ queryKey: [...PRODUCTS, id], queryFn: () => api<Product>(`/products/${id}`) });
+}
+
+/** A mutation that refreshes every Product list and page afterwards. */
+function useCatalogMutation<TVars, TResult>(run: (vars: TVars) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: PRODUCTS }),
+  });
+}
+
+export const useCreateProduct = () =>
+  useCatalogMutation((v: { name: string; measure: Measure }) => api<Product>("/products", { method: "POST", body: v }));
+
+export const useRenameProduct = (id: number) =>
+  useCatalogMutation((name: string) => api<Product>(`/products/${id}`, { method: "PUT", body: { name } }));
+
+export const useDeleteProduct = (id: number) =>
+  useCatalogMutation(() => api<void>(`/products/${id}`, { method: "DELETE" }));
+
+export const useAddItem = (productId: number) =>
+  useCatalogMutation((item: ItemInput) => api<Item>(`/products/${productId}/items`, { method: "POST", body: item }));
+
+export const useUpdateItem = () =>
+  useCatalogMutation((v: { id: number; item: ItemInput }) => api<Item>(`/items/${v.id}`, { method: "PUT", body: v.item }));
+
+export const useDeleteItem = () =>
+  useCatalogMutation((id: number) => api<void>(`/items/${id}`, { method: "DELETE" }));

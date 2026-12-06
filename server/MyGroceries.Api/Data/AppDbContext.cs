@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using MyGroceries.Features.Catalog.Domain;
 using MyGroceries.Features.Settings.Domain;
 
 namespace MyGroceries.Data;
@@ -7,6 +8,9 @@ namespace MyGroceries.Data;
 public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbContext<AppUser>(options)
 {
     public DbSet<AccountSettings> AccountSettings => Set<AccountSettings>();
+
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<Item> Items => Set<Item>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -18,6 +22,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasKey(x => x.AccountId);
             e.Property(x => x.CurrencySymbol).HasMaxLength(Features.Settings.Domain.AccountSettings.CurrencySymbolMaxLength);
             e.Property(x => x.DisplayUnits).HasConversion<string>().HasMaxLength(16);
+        });
+
+        builder.Entity<Product>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Product.NameMaxLength);
+            e.Property(x => x.Measure).HasConversion<string>().HasMaxLength(16);
+        });
+
+        builder.Entity<Item>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Item.NameMaxLength);
+            e.Property(x => x.Brand).HasMaxLength(Item.BrandMaxLength);
+            // An Item goes with its Product.
+            e.HasOne(x => x.Product).WithMany(p => p.Items).HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Cascade);
         });
 
         ApplyAccountOwnership(builder);

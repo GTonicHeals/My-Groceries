@@ -1,4 +1,6 @@
 import { Link, Route, Routes } from "react-router";
+import { ProductPage } from "./features/catalog/ProductPage";
+import { ProductsPage } from "./features/catalog/ProductsPage";
 import { HomePage } from "./features/home/HomePage";
 import { AppShell } from "./shell/AppShell";
 
@@ -8,6 +10,8 @@ export default function App() {
     <AppShell>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/products" element={<ProductsPage />} />
+        <Route path="/products/:id" element={<ProductPage />} />
         <Route
           path="*"
           element={

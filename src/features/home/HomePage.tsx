@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useMe } from "../../api/account";
 import { isAuthRedirect } from "../../api/client";
 import s from "./HomePage.module.css";
@@ -16,6 +17,9 @@ export function HomePage() {
           Signed in as <strong>{me.data?.email ?? "…"}</strong>
         </p>
       )}
+      <p>
+        <Link to="/products">Products</Link>
+      </p>
     </section>
   );
 }

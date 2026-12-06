@@ -82,3 +82,8 @@ export async function api<T>(
   const text = await res.text();
   return (text ? JSON.parse(text) : undefined) as T;
 }
+
+/** The text to show a user for a failed call: the server's explanation when it gave one, else a generic line. */
+export function errorText(error: unknown): string {
+  return error instanceof ApiError && error.userMessage ? error.userMessage : GENERIC_MESSAGE;
+}

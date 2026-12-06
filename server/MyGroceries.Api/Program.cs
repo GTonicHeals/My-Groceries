@@ -109,6 +109,7 @@ if (OperatingSystem.IsWindows())
 // Injectable clock: the fake clock of the API tests replaces it.
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<MyGroceries.Features.Settings.Services.AccountSettingsService>();
+builder.Services.AddScoped<MyGroceries.Features.Catalog.Services.CatalogService>();
 
 // Bound at startup, so a misspelt Registration:Mode stops the app instead of failing the first sign-in page.
 builder.Services.AddOptions<RegistrationOptions>()

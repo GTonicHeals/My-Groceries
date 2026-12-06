@@ -25,6 +25,6 @@ public static partial class ApiEndpoints
             {
                 return BadInput(ex.Message);
             }
-        }).AddEndpointFilter<AntiforgeryFilter>();
+        });
     }
 }

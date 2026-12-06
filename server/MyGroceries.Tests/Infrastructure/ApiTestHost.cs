@@ -59,6 +59,9 @@ public sealed class ApiTestHost : IDisposable
     /// </summary>
     public FixedTimeProvider Clock { get; } = new(DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
 
+    /// <summary>The app's services (for inspecting what the app registered, such as its routes).</summary>
+    public IServiceProvider Services => _factory.Services;
+
     /// <summary>The app's web root (empty: the client is not built). Write an index.html here to serve one.</summary>
     public string WebRoot { get; }
 

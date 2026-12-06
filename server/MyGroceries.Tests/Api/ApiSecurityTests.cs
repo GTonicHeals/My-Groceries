@@ -1,6 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.RegularExpressions;
 using FluentAssertions;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using MyGroceries.Tests.Infrastructure;
 
 namespace MyGroceries.Tests.Api;
@@ -17,6 +20,15 @@ public sealed class ApiSecurityTests(ApiTestHostFixture fixture) : IClassFixture
         { "GET", "/api/me" },
         { "GET", "/api/settings" },
         { "PUT", "/api/settings" },
+        { "GET", "/api/products" },
+        { "POST", "/api/products" },
+        { "GET", "/api/products/1" },
+        { "PUT", "/api/products/1" },
+        { "DELETE", "/api/products/1" },
+        { "POST", "/api/products/1/items" },
+        { "GET", "/api/items/1" },
+        { "PUT", "/api/items/1" },
+        { "DELETE", "/api/items/1" },
     };
 
     [Theory]
@@ -41,6 +53,28 @@ public sealed class ApiSecurityTests(ApiTestHostFixture fixture) : IClassFixture
         var res = await client.PutAsJsonAsync("/api/settings", SettingsApiTests.ValidSettings);
 
         res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Every_write_route_refuses_a_call_without_the_antiforgery_header()
+    {
+        var client = await Host.SignedInClientAsync();
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN"); // the antiforgery cookie stays
+        var writes = Host.Services.GetRequiredService<IEnumerable<EndpointDataSource>>()
+            .SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText!.StartsWith("/api/"))
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? [])
+                .Where(m => m is not ("GET" or "HEAD" or "OPTIONS"))
+                .Select(m => (Method: m, Path: Regex.Replace(e.RoutePattern.RawText!, @"\{[^}]+\}", "1").TrimEnd('/'))))
+            .Distinct().ToList();
+
+        writes.Should().Contain([("POST", "/api/products"), ("PUT", "/api/settings"), ("DELETE", "/api/items/1")]);
+        foreach (var (method, path) in writes)
+        {
+            var res = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path) { Content = JsonContent.Create(new { }) });
+
+            res.StatusCode.Should().Be(HttpStatusCode.BadRequest, $"{method} {path} must validate the antiforgery token");
+        }
     }
 
     [Fact]
