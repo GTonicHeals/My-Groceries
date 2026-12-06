@@ -16,17 +16,31 @@ namespace MyGroceries.Features.Receipts.Services;
 public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions> options, ILogger<OllamaReceiptReader> logger) : IReceiptReader
 {
     private const string Instructions = """
-        You read grocery store receipts. Copy what is printed; do not guess or invent anything.
-        - store: the store's name and street address from the header (null when not printed).
-        - date: the purchase date as YYYY-MM-DD (null when not printed).
-        - lines: every purchased item line, top to bottom, with its text exactly as printed, the quantity bought
-          (a weight such as 1.234 for items sold by weight, otherwise the count, 1 when not printed) and the price
-          charged for the line.
-        - adjustment: a discount, coupon or member-price line printed right under an item belongs to that item:
-          kind "discount" or "memberPrice", its text, and its amount (negative for money off). Never list it as a line.
-        - subtotal, taxes (each tax line's name and amount) and total, as printed.
-        - itemCount: the number of articles printed on the receipt, such as "Nombre d'articles 10" or "Items 10" (null when not printed).
-        Numbers are plain decimals with a dot, without currency symbols.
+        You read grocery store receipts, in French or English. Copy what is printed; do not guess or invent anything.
+        Use null for anything not printed. Numbers are plain decimals with a dot ("12,49" becomes 12.49), without currency symbols.
+
+        Header
+        - store.name: the store and its branch from the header, including a welcome line: "BIENVENUE CHEZ COOP IGA EXTRA CARAQUET"
+          is the name "COOP IGA EXTRA CARAQUET", not just "IGA". "WELCOME TO ..." works the same way.
+        - store.address: the street address, city and postal code printed under the name, when printed.
+        - date: the purchase date as YYYY-MM-DD.
+
+        lines: one entry for every purchased item, top to bottom, with its text exactly as printed.
+        - List a line once for every time it is printed, even when it is identical to the line before. Never merge or drop repeats.
+        - quantity: a weight such as 1.234 for items sold by weight, otherwise the count; 1 when not printed.
+        - price: the price printed for the line.
+        - Skip anything that is not a purchase: section headings ("EPICERIE", "PRODUITS LAITIERS"), loyalty points ("POINTS OBTENUS"),
+          payment method and amount tendered, card or member numbers, change, and the item count line.
+
+        adjustment: a rebate, discount, coupon or member-price line ("RABAIS SUR LE PRIX COURANT", "COUPON", "PRIX MEMBRE").
+        - Attach it to the line printed directly above it (the item it follows), never to the item below, and never list it as a line of its own.
+        - kind is "discount" or "memberPrice"; text is the line as printed; amount is the saving printed, negative for money off.
+          Do not work out whether the line's price already has it taken off.
+
+        Totals
+        - subtotal: the "SOUS-TOTAL" / "Subtotal" amount. total: the final amount due, "TOTAL" / "Total".
+        - taxes: one entry per tax line ("Taxe", "TPS", "TVQ", "TVH", "GST", "HST", "QST") with its name and amount.
+        - itemCount: the number of articles printed on the receipt, such as "Nombre d'articles 10" or "Items 10".
         """;
 
     /// <summary>The JSON schema Ollama's structured output must follow.</summary>
@@ -53,7 +67,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
                     "properties": {
                       "kind": { "type": "string", "enum": ["discount", "memberPrice"] },
                       "text": { "type": ["string", "null"] },
-                      "amount": { "type": "number" }
+                      "amount": { "type": "number", "description": "the saving printed on the line, negative for money off; do not decide whether it was already taken off" }
                     },
                     "required": ["kind", "text", "amount"]
                   }
