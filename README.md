@@ -157,6 +157,9 @@ dotnet run --project server/MyGroceries.Api --launch-profile https   # server on
 npm run dev                                                          # client; proxies /api and /Account to it
 ```
 
+Open the app at `http://localhost:5173`. In Visual Studio, open `server/MyGroceries.slnx`, start `MyGroceries.Api`
+with the `https` profile, and it starts `npm run dev` too (unless it is already running) and opens the browser there.
+
 | Command | What it does |
 | --- | --- |
 | `dotnet test server` | Server tests: the HTTP API against a real SQLite database, with a fake clock |
