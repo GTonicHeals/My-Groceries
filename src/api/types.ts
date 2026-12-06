@@ -188,6 +188,8 @@ export interface ParsedReceipt {
   subtotal: number | null;
   taxes: { name: string; amount: number }[];
   total: number | null;
+  /** The number of articles the receipt prints, when it prints one. */
+  itemCount: number | null;
 }
 
 /** An uploaded receipt photo. `problem` (Failed) is for the user; `parsed` is present once Read. */

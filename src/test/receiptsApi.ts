@@ -19,6 +19,7 @@ export function parsedReceiptFixture(overrides: Partial<ParsedReceipt> = {}): Pa
       { name: "TVQ", amount: 0.71 },
     ],
     total: 8.21,
+    itemCount: null,
     ...overrides,
   };
 }
