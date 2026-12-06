@@ -25,11 +25,78 @@ public sealed class SettingsApiTests(ApiTestHostFixture fixture) : IClassFixture
         var s = await client.GetFromJsonAsync<JsonElement>("/api/settings");
 
         s.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-            ["currencySymbol", "displayUnits", "lookbackDays", "dealMarginPercent"]);
+            ["currencySymbol", "displayUnits", "lookbackDays", "dealMarginPercent", "myBudgetAddress", "myBudgetCategory"]);
         s.GetProperty("currencySymbol").GetString().Should().Be("$");
         s.GetProperty("displayUnits").GetString().Should().Be("Metric");
         s.GetProperty("lookbackDays").GetInt32().Should().Be(180);
         s.GetProperty("dealMarginPercent").GetInt32().Should().Be(10);
+        s.GetProperty("myBudgetAddress").GetString().Should().BeEmpty();
+        s.GetProperty("myBudgetCategory").GetString().Should().BeEmpty();
+    }
+
+    private static object WithMyBudget(string? address, string? category) => new
+    {
+        currencySymbol = "$", displayUnits = "Metric", lookbackDays = 180, dealMarginPercent = 10,
+        myBudgetAddress = address, myBudgetCategory = category,
+    };
+
+    [Fact]
+    public async Task The_My_Budget_address_and_category_are_saved_and_trimmed()
+    {
+        var client = await Host.SignedInClientAsync();
+
+        var put = await client.PutAsJsonAsync("/api/settings", WithMyBudget("  https://budget.example.test/app  ", " Groceries "));
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK);
+        var s = await client.GetFromJsonAsync<JsonElement>("/api/settings");
+        s.GetProperty("myBudgetAddress").GetString().Should().Be("https://budget.example.test/app");
+        s.GetProperty("myBudgetCategory").GetString().Should().Be("Groceries");
+    }
+
+    [Fact]
+    public async Task The_My_Budget_address_and_category_can_be_cleared()
+    {
+        var client = await Host.SignedInClientAsync();
+        await client.PutAsJsonAsync("/api/settings", WithMyBudget("http://budget.example.test", "Groceries"));
+
+        var put = await client.PutAsJsonAsync("/api/settings", WithMyBudget(null, null));
+
+        put.StatusCode.Should().Be(HttpStatusCode.OK);
+        var s = await client.GetFromJsonAsync<JsonElement>("/api/settings");
+        s.GetProperty("myBudgetAddress").GetString().Should().BeEmpty();
+        s.GetProperty("myBudgetCategory").GetString().Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("javascript:alert(1)")]
+    [InlineData("JaVaScRiPt:alert(1)")]
+    [InlineData("data:text/html,<script>alert(1)</script>")]
+    [InlineData("ftp://budget.example.test")]
+    [InlineData("budget.example.test")]
+    [InlineData("/activity")]
+    [InlineData("https://")]
+    public async Task A_My_Budget_address_that_is_not_an_absolute_http_or_https_address_is_refused(string address)
+    {
+        var client = await Host.SignedInClientAsync();
+
+        var put = await client.PutAsJsonAsync("/api/settings", WithMyBudget(address, "Groceries"));
+
+        put.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await put.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()
+            .Should().Be("My Budget address must be a full web address starting with http:// or https://.");
+        (await client.GetFromJsonAsync<JsonElement>("/api/settings")).GetProperty("myBudgetAddress").GetString().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_too_long_My_Budget_category_is_refused()
+    {
+        var client = await Host.SignedInClientAsync();
+
+        var put = await client.PutAsJsonAsync("/api/settings", WithMyBudget("https://budget.example.test", new string('x', 101)));
+
+        put.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await put.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()
+            .Should().Be("My Budget category is at most 100 characters.");
     }
 
     [Fact]

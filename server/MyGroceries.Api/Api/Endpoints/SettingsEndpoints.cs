@@ -18,7 +18,8 @@ public static partial class ApiEndpoints
             try
             {
                 var saved = await service.SaveAsync(AccountId(principal),
-                    req.CurrencySymbol, req.DisplayUnits, req.LookbackDays, req.DealMarginPercent, ct);
+                    req.CurrencySymbol, req.DisplayUnits, req.LookbackDays, req.DealMarginPercent,
+                    req.MyBudgetAddress, req.MyBudgetCategory, ct);
                 return Results.Ok(SettingsResponse.From(saved));
             }
             catch (SettingsException ex)

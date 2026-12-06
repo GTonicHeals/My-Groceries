@@ -69,4 +69,20 @@ public sealed class AccountIsolationTests(ApiTestHostFixture fixture) : IClassFi
         alices.GetProperty("currencySymbol").GetString().Should().Be("€");
         alices.GetProperty("lookbackDays").GetInt32().Should().Be(90);
     }
+
+    [Fact]
+    public async Task One_accounts_My_Budget_address_is_invisible_to_another()
+    {
+        var (alice, bob) = await Host.TwoAccountsAsync();
+
+        await alice.PutAsJsonAsync("/api/settings", new
+        {
+            currencySymbol = "$", displayUnits = "Metric", lookbackDays = 180, dealMarginPercent = 10,
+            myBudgetAddress = "https://budget.example.test", myBudgetCategory = "Groceries",
+        });
+
+        var bobs = await bob.GetFromJsonAsync<JsonElement>("/api/settings");
+        bobs.GetProperty("myBudgetAddress").GetString().Should().BeEmpty();
+        bobs.GetProperty("myBudgetCategory").GetString().Should().BeEmpty();
+    }
 }

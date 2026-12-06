@@ -10,6 +10,8 @@ public class AccountSettings : IAccountOwned
     public const int CurrencySymbolMaxLength = 5;
     public const int MaxLookbackDays = 3650;
     public const int MaxDealMarginPercent = 99;
+    public const int MyBudgetAddressMaxLength = 500;
+    public const int MyBudgetCategoryMaxLength = 100;
 
     public string AccountId { get; set; } = "";
 
@@ -24,6 +26,12 @@ public class AccountSettings : IAccountOwned
 
     /// <summary>How far below the Typical price a Unit price must be to be a Deal, in percent.</summary>
     public int DealMarginPercent { get; set; } = 10;
+
+    /// <summary>Where My Budget lives (an absolute http or https address); empty when the account doesn't use it.</summary>
+    public string MyBudgetAddress { get; set; } = "";
+
+    /// <summary>The My Budget category a Trip is sent to, by name; empty to leave it unselected.</summary>
+    public string MyBudgetCategory { get; set; } = "";
 }
 
 public enum DisplayUnits

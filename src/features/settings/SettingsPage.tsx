@@ -32,13 +32,22 @@ function SettingsForm({ settings }: { settings: Settings }) {
   const [displayUnits, setDisplayUnits] = useState<DisplayUnits>(settings.displayUnits);
   const [lookbackDays, setLookbackDays] = useState(String(settings.lookbackDays));
   const [dealMarginPercent, setDealMarginPercent] = useState(String(settings.dealMarginPercent));
+  const [myBudgetAddress, setMyBudgetAddress] = useState(settings.myBudgetAddress);
+  const [myBudgetCategory, setMyBudgetCategory] = useState(settings.myBudgetCategory);
   const [saved, setSaved] = useState(false);
 
   const onSave = (e: FormEvent) => {
     e.preventDefault();
     setSaved(false);
     save.mutate(
-      { currencySymbol, displayUnits, lookbackDays: Number(lookbackDays), dealMarginPercent: Number(dealMarginPercent) },
+      {
+        currencySymbol,
+        displayUnits,
+        lookbackDays: Number(lookbackDays),
+        dealMarginPercent: Number(dealMarginPercent),
+        myBudgetAddress,
+        myBudgetCategory,
+      },
       { onSuccess: () => setSaved(true) },
     );
   };
@@ -68,6 +77,18 @@ function SettingsForm({ settings }: { settings: Settings }) {
       <p className={c.hint}>
         Only prices seen in the lookback window count towards a Verdict. A price is a Deal when it is at least the
         Deal margin below the Typical price.
+      </p>
+      <label className={c.field}>
+        My Budget address
+        <input type="url" inputMode="url" placeholder="https://budget.example.com" value={myBudgetAddress} onChange={(e) => setMyBudgetAddress(e.target.value)} />
+      </label>
+      <label className={c.field}>
+        My Budget category
+        <input type="text" maxLength={100} placeholder="Groceries" value={myBudgetCategory} onChange={(e) => setMyBudgetCategory(e.target.value)} />
+      </label>
+      <p className={c.hint}>
+        With an address, each Trip gets a "Send to My Budget" link that opens My Budget's Activity page with the Trip
+        prefilled. Leave it empty to hide the link. The category is matched by name in My Budget.
       </p>
       {save.isError && <p role="alert" className={c.error}>{errorText(save.error)}</p>}
       {saved && <p role="status">Saved</p>}

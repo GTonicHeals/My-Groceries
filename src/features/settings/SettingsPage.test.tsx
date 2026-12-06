@@ -8,7 +8,7 @@ import { renderWithProviders } from "../../test/render";
 import { server } from "../../test/server";
 
 function fakeSettings(initial: Partial<Settings> = {}) {
-  let current: Settings = { currencySymbol: "€", displayUnits: "US", lookbackDays: 180, dealMarginPercent: 10, ...initial };
+  let current: Settings = { currencySymbol: "€", displayUnits: "US", lookbackDays: 180, dealMarginPercent: 10, myBudgetAddress: "", myBudgetCategory: "", ...initial };
   const puts: unknown[] = [];
   server.use(
     http.get("/api/settings", () => HttpResponse.json(current)),
@@ -66,7 +66,7 @@ describe("Settings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Saved");
-    expect(puts).toEqual([{ currencySymbol: "CHF", displayUnits: "US", lookbackDays: 180, dealMarginPercent: 10 }]);
+    expect(puts).toEqual([{ currencySymbol: "CHF", displayUnits: "US", lookbackDays: 180, dealMarginPercent: 10, myBudgetAddress: "", myBudgetCategory: "" }]);
   });
 
   it("saves the new values", async () => {
@@ -82,7 +82,31 @@ describe("Settings", () => {
     await userEvent.click(screen.getByRole("button", { name: "Save" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("Saved");
-    expect(puts).toEqual([{ currencySymbol: "€", displayUnits: "US", lookbackDays: 90, dealMarginPercent: 20 }]);
+    expect(puts).toEqual([{ currencySymbol: "€", displayUnits: "US", lookbackDays: 90, dealMarginPercent: 20, myBudgetAddress: "", myBudgetCategory: "" }]);
+  });
+
+  it("saves the My Budget address and category", async () => {
+    const puts = fakeSettings();
+    renderWithProviders(<App />, { route: "/settings" });
+    const address = await screen.findByLabelText("My Budget address");
+    await vi.waitFor(() => expect(screen.getByLabelText("Lookback window (days)")).toHaveValue(180));
+
+    await userEvent.type(address, "https://budget.example.test/money");
+    await userEvent.type(screen.getByLabelText("My Budget category"), "Groceries");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
+    expect(puts).toEqual([
+      expect.objectContaining({ myBudgetAddress: "https://budget.example.test/money", myBudgetCategory: "Groceries" }),
+    ]);
+  });
+
+  it("shows the saved My Budget address and category", async () => {
+    fakeSettings({ myBudgetAddress: "https://budget.example.test", myBudgetCategory: "Food" });
+    renderWithProviders(<App />, { route: "/settings" });
+
+    expect(await screen.findByLabelText("My Budget address")).toHaveValue("https://budget.example.test");
+    expect(screen.getByLabelText("My Budget category")).toHaveValue("Food");
   });
 
   it("shows the server's reason when the values are refused", async () => {

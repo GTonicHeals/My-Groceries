@@ -33,6 +33,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasKey(x => x.AccountId);
             e.Property(x => x.CurrencySymbol).HasMaxLength(Features.Settings.Domain.AccountSettings.CurrencySymbolMaxLength);
             e.Property(x => x.DisplayUnits).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.MyBudgetAddress).HasMaxLength(Features.Settings.Domain.AccountSettings.MyBudgetAddressMaxLength);
+            e.Property(x => x.MyBudgetCategory).HasMaxLength(Features.Settings.Domain.AccountSettings.MyBudgetCategoryMaxLength);
         });
 
         builder.Entity<Product>(e =>

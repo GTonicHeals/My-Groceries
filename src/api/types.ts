@@ -139,6 +139,10 @@ export interface Settings {
   lookbackDays: number;
   /** How far below the Typical price a Unit price must be to be a Deal, in percent. */
   dealMarginPercent: number;
+  /** Where My Budget lives (an absolute http or https address); empty when the account doesn't use it. */
+  myBudgetAddress: string;
+  /** The My Budget category a Trip is sent to, by name; empty to leave it unselected. */
+  myBudgetCategory: string;
 }
 
 /**

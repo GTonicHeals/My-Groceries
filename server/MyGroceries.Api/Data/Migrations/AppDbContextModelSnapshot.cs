@@ -427,6 +427,16 @@ namespace MyGroceries.Data.Migrations
                     b.Property<int>("LookbackDays")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("MyBudgetAddress")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MyBudgetCategory")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
                     b.HasKey("AccountId");
 
                     b.ToTable("AccountSettings");
