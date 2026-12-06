@@ -2,10 +2,16 @@ import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { signOut } from "../api/account";
 import { ApiError } from "../api/client";
+import { OfflineIndicator } from "../features/offline/OfflineIndicator";
+import { useOfflineCopySync } from "../features/offline/useOfflineCopySync";
 import s from "./AppShell.module.css";
 
-/** The frame around every signed-in screen: the app name (home link) and Sign out. */
+/**
+ * The frame around every signed-in screen: the app name (home link), Sign out, and whether the screens show the
+ * offline copy. It keeps that copy current while the app is open.
+ */
 export function AppShell({ children }: { children: ReactNode }) {
+  useOfflineCopySync();
   const [signingOut, setSigningOut] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,6 +35,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           Sign out
         </button>
       </header>
+      <OfflineIndicator />
       {error && (
         <p className={s.error} role="alert">
           {error}

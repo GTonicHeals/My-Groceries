@@ -2,7 +2,7 @@ import type { Me, Settings } from "../api/types";
 
 /** Builders for API responses. Override only what a test cares about. */
 export function meFixture(overrides: Partial<Me> = {}): Me {
-  return { email: "sam@example.test", ...overrides };
+  return { id: "account-1", email: "sam@example.test", ...overrides };
 }
 
 export function settingsFixture(overrides: Partial<Settings> = {}): Settings {

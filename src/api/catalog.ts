@@ -1,21 +1,25 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { readProduct, readProducts } from "../features/offline/dataLayer";
 import type { Item, ItemInput, Measure, Product } from "./types";
 
 const PRODUCTS = ["products"] as const;
 
-/** The account's Products with their Items; with `search`, only those whose name or an Item's name or brand matches. */
+/**
+ * The account's Products with their Items; with `search`, only those whose name or an Item's name or brand
+ * matches. From the offline copy when the server can't be reached, like every read of the offline data.
+ */
 export function useProducts(search: string) {
   const q = search.trim();
   return useQuery({
     queryKey: [...PRODUCTS, "list", q],
-    queryFn: () => api<Product[]>(q ? `/products?q=${encodeURIComponent(q)}` : "/products"),
+    queryFn: () => readProducts(q),
     placeholderData: keepPreviousData,
   });
 }
 
 export function useProduct(id: number, enabled = true) {
-  return useQuery({ queryKey: [...PRODUCTS, id], queryFn: () => api<Product>(`/products/${id}`), enabled });
+  return useQuery({ queryKey: [...PRODUCTS, id], queryFn: () => readProduct(id), enabled });
 }
 
 /** A mutation that refreshes every Product list and page afterwards. */

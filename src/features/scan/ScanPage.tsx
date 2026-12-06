@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { api, ApiError, errorText } from "../../api/client";
-import type { ItemLookup } from "../../api/types";
+import { errorText } from "../../api/client";
+import { lookUpBarcode } from "../offline/dataLayer";
 import c from "../catalog/catalog.module.css";
 import { AssignBarcode } from "./AssignBarcode";
 import { recordPathFor } from "./recordPath";
@@ -28,14 +28,14 @@ export function ScanPage() {
     setLooking(true);
     setProblem(null);
     try {
-      const found = await api<ItemLookup>(`/items/by-barcode/${encodeURIComponent(code)}`);
-      navigate(recordPathFor(found.product.id, found.item.id));
+      const found = await lookUpBarcode(code);
+      if (found) return navigate(recordPathFor(found.product.id, found.item.id));
+      setUnknown(code);
     } catch (e) {
-      if (e instanceof ApiError && e.status === 404) setUnknown(code);
-      else setProblem(errorText(e));
-      handled.current = false;
-      setLooking(false);
+      setProblem(errorText(e));
     }
+    handled.current = false;
+    setLooking(false);
   };
   const lookUpRef = useRef(lookUp);
   lookUpRef.current = lookUp;

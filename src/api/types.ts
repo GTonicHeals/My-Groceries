@@ -1,7 +1,8 @@
 // Wire types of the JSON API. Property names match the server's contracts (server/MyGroceries.Api/Api/Contracts).
 
-/** The signed-in account. */
+/** The signed-in account. `id` is stable; the offline copy is tagged with it. */
 export interface Me {
+  id: string;
   email: string;
 }
 

@@ -1,7 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { server } from "../test/server";
-import { api, ApiError } from "./client";
+import { api, ApiError, errorText, isServerUnreachable } from "./client";
 
 const assign = vi.fn();
 
@@ -86,6 +86,25 @@ describe("api client", () => {
     expect(err.userMessage).toBe("Something went wrong. Please try again.");
     expect(spy).toHaveBeenCalled();
     spy.mockRestore();
+  });
+
+  test("no answer at all (no network) means the server can't be reached, and is no reason to sign in", async () => {
+    server.use(http.get("/api/thing", () => HttpResponse.error()));
+    const err = await api("/thing").catch((e) => e);
+    expect(isServerUnreachable(err)).toBe(true);
+    expect(errorText(err)).toBe("The server can't be reached. Check your connection and try again.");
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  test.each([502, 503, 504])("a %i (the proxy in front of a server that is off) means the server can't be reached", async (status) => {
+    server.use(http.get("/api/thing", () => new HttpResponse(null, { status })));
+    expect(isServerUnreachable(await api("/thing").catch((e) => e))).toBe(true);
+  });
+
+  test("a write with no network means the server can't be reached, even before the antiforgery token", async () => {
+    const { api: freshApi, isServerUnreachable: unreachable } = await freshClient();
+    server.use(http.get("/api/antiforgery/token", () => HttpResponse.error()));
+    expect(unreachable(await freshApi("/x", { method: "POST", body: {} }).catch((e) => e))).toBe(true);
   });
 
   test("a 204 resolves to undefined", async () => {

@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useProduct, useProducts } from "../../api/catalog";
-import { errorText } from "../../api/client";
+import { errorText, isServerUnreachable } from "../../api/client";
 import { useCutOffs } from "../../api/cutOffs";
 import { usePriceDisplay } from "../pricing/usePriceDisplay";
 import { useRecordSighting } from "../../api/sightings";
@@ -18,6 +18,9 @@ import { TagFieldsForm } from "./TagFieldsForm";
 import { todayLocal } from "./format";
 import s from "./sightings.module.css";
 import { basisFitting, conditionWording, effectivePriceOf, emptyTag, parseTag, unitPriceOf } from "./tagFields";
+
+const NOT_SAVED_OFFLINE =
+  "The server can't be reached, so this price isn't saved yet. What you entered is still here: save again once you're back online.";
 
 interface Chosen {
   item: Item;
@@ -178,7 +181,11 @@ export function RecordPage() {
         )}
 
         {problem && <p role="alert" className={c.error}>{problem}</p>}
-        {record.isError && <p role="alert" className={c.error}>{errorText(record.error)}</p>}
+        {record.isError && (
+          <p role="alert" className={c.error}>
+            {isServerUnreachable(record.error) ? NOT_SAVED_OFFLINE : errorText(record.error)}
+          </p>
+        )}
         {saved && <p role="status" className={s.saved}>{saved}</p>}
         <div className={c.actions}>
           <button type="submit" className={c.primary} disabled={record.isPending}>

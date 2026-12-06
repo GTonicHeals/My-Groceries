@@ -12,7 +12,7 @@ public static partial class ApiEndpoints
         api.MapGet("/me", async (ClaimsPrincipal principal, UserManager<AppUser> users) =>
         {
             var user = await users.FindByIdAsync(AccountId(principal));
-            return user?.Email is { } email ? Results.Ok(new MeResponse(email)) : Results.Unauthorized();
+            return user?.Email is { } email ? Results.Ok(new MeResponse(user.Id, email)) : Results.Unauthorized();
         });
     }
 }

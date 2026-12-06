@@ -12,6 +12,36 @@ export class ApiError extends Error {
   }
 }
 
+const UNREACHABLE_MESSAGE = "The server can't be reached. Check your connection and try again.";
+
+/**
+ * The request never got an answer from the app: no network (fetch failed) or the server is off behind its proxy
+ * (502, 503, 504). Never a reason to sign in again; reads fall back to the offline copy.
+ */
+export class ServerUnreachableError extends Error {
+  constructor(cause?: unknown) {
+    super(UNREACHABLE_MESSAGE, { cause });
+    this.name = "ServerUnreachableError";
+  }
+}
+
+export const isServerUnreachable = (error: unknown): error is ServerUnreachableError => error instanceof ServerUnreachableError;
+
+const PROXY_WITHOUT_SERVER = new Set([502, 503, 504]);
+
+/** `fetch`, with a request that gets no answer from the app turned into a ServerUnreachableError. */
+async function send(input: string, init: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(input, init);
+  } catch (e) {
+    // fetch rejects (a TypeError) only when no response arrived at all.
+    throw new ServerUnreachableError(e);
+  }
+  if (PROXY_WITHOUT_SERVER.has(res.status)) throw new ServerUnreachableError();
+  return res;
+}
+
 /** A 401 means the sign-in redirect is already in flight: render as still loading, not as an error. */
 export function isAuthRedirect(error: unknown): boolean {
   return error instanceof ApiError && error.status === 401;
@@ -26,7 +56,7 @@ let csrfToken: string | undefined;
 
 export async function getCsrfToken(): Promise<string> {
   if (csrfToken) return csrfToken;
-  const res = await fetch("/api/antiforgery/token", { credentials: "same-origin" });
+  const res = await send("/api/antiforgery/token", { credentials: "same-origin" });
   if (res.status === 401) {
     redirectToLogin();
     throw new ApiError(401, "");
@@ -72,7 +102,7 @@ export async function api<T>(
   // Every write carries the antiforgery token, including bodyless DELETE/POST.
   if (method !== "GET") headers["X-CSRF-TOKEN"] = await getCsrfToken();
 
-  const res = await fetch("/api" + path, init);
+  const res = await send("/api" + path, init);
   if (res.status === 401) {
     redirectToLogin();
     throw new ApiError(401, "");
@@ -85,5 +115,6 @@ export async function api<T>(
 
 /** The text to show a user for a failed call: the server's explanation when it gave one, else a generic line. */
 export function errorText(error: unknown): string {
+  if (isServerUnreachable(error)) return UNREACHABLE_MESSAGE;
   return error instanceof ApiError && error.userMessage ? error.userMessage : GENERIC_MESSAGE;
 }

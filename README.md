@@ -41,6 +41,14 @@ The app trusts the `X-Forwarded-*` headers from any sender, so it must only be r
 is why the compose file publishes the port on `127.0.0.1` only. If your proxy runs elsewhere, publish the port
 only where the proxy can reach it.
 
+### Install it on your phone
+
+Open the HTTPS address in the phone's browser, sign in, then use **Install app** (Chrome) or **Share → Add to Home
+Screen** (Safari). The installed app opens with no signal or with the server off: it keeps an offline copy of your
+Products, Items, Stores, Chains, cut-offs and settings, refreshed each time it opens online and after each change,
+so scanning, picking the Store from GPS and Verdicts still work. A banner says when it shows that saved copy.
+Saving prices needs the server for now.
+
 ### Settings
 
 Set these as `environment` entries in `docker-compose.yml` (nested settings use `__`):

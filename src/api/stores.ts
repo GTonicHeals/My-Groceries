@@ -1,12 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { readChains, readStores } from "../features/offline/dataLayer";
 import type { Chain, Store } from "./types";
 
 const STORES = ["stores"] as const;
 const CHAINS = ["chains"] as const;
 
 export function useStores() {
-  return useQuery({ queryKey: STORES, queryFn: () => api<Store[]>("/stores") });
+  return useQuery({ queryKey: STORES, queryFn: readStores });
 }
 
 /** Adds a Store by name. */
@@ -39,7 +40,7 @@ export function useDeleteStore() {
 }
 
 export function useChains() {
-  return useQuery({ queryKey: CHAINS, queryFn: () => api<Chain[]>("/chains") });
+  return useQuery({ queryKey: CHAINS, queryFn: readChains });
 }
 
 export function useAddChain() {

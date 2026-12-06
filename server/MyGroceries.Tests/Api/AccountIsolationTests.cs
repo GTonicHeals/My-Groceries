@@ -29,6 +29,20 @@ public sealed class AccountIsolationTests(ApiTestHostFixture fixture) : IClassFi
     }
 
     [Fact]
+    public async Task Each_account_has_its_own_stable_id()
+    {
+        // The client tags its offline copy with this id, so another account signing in never sees it.
+        var (alice, bob) = await Host.TwoAccountsAsync();
+
+        var aliceId = (await alice.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("id").GetString();
+        var bobId = (await bob.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("id").GetString();
+
+        aliceId.Should().NotBeNullOrWhiteSpace();
+        bobId.Should().NotBeNullOrWhiteSpace().And.NotBe(aliceId);
+        (await alice.GetFromJsonAsync<JsonElement>("/api/me")).GetProperty("id").GetString().Should().Be(aliceId);
+    }
+
+    [Fact]
     public async Task One_accounts_settings_are_invisible_to_another()
     {
         var (alice, bob) = await Host.TwoAccountsAsync();
