@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { recordOrQueueSighting } from "../features/offline/sendSightings";
 import { api } from "./client";
 import { CUT_OFFS } from "./cutOffs";
 import type { Sighting, SightingInput } from "./types";
@@ -29,11 +30,14 @@ function useSightingMutation<TVars, TResult>(run: (vars: TVars) => Promise<TResu
 }
 
 /**
- * Saves a new Sighting under the client-generated `id`. Sending the same id again (a retry) returns the
- * Sighting already saved instead of creating another.
+ * Saves a new Sighting under the client-generated `sighting.id`; with no connection it waits on the phone under
+ * that id instead, and the result is null. Sending the same id again (a retry) returns the Sighting already
+ * saved instead of creating another. `itemName` and `storeName` are what the list of waiting Sightings shows.
  */
 export const useRecordSighting = () =>
-  useSightingMutation((v: { id: string } & SightingInput) => api<Sighting>("/sightings", { method: "POST", body: v }));
+  useSightingMutation((v: { sighting: { id: string } & SightingInput; itemName: string; storeName: string }) =>
+    recordOrQueueSighting(v),
+  );
 
 export const useUpdateSighting = () =>
   useSightingMutation((v: { id: string; input: SightingInput }) =>

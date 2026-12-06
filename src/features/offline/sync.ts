@@ -1,11 +1,15 @@
-import { api, ApiError, isServerUnreachable } from "../../api/client";
+import { ApiError, isServerUnreachable, readFromServer } from "../../api/client";
 import type { Chain, CutOffs, Product, Settings, Store } from "../../api/types";
 import { readOfflineCopy, saveOfflineCopy, wipeOfflineCopy, type OfflineCopy } from "./offlineCopy";
+import { queuedFor, wipeQueueOf } from "./sightingQueue";
+import { resetOfflineStatus } from "./status";
 
 // The account the server last said is signed in (undefined until it has, e.g. when the app opens offline).
 let signedInAccount: string | undefined;
 let running: Promise<void> | null = null;
 let again = false;
+// Set while the account signs out on purpose: nothing of it is saved on the phone again.
+let signingOut = false;
 
 /**
  * The offline copy the screens may fall back to: only the signed-in account's. With nobody known to be signed in
@@ -23,6 +27,7 @@ export async function usableOfflineCopy(): Promise<OfflineCopy | undefined> {
  * are folded into one more refresh after it. Failures keep the copy as it was.
  */
 export function refreshOfflineCopy(accountId: string): Promise<void> {
+  if (signingOut) return Promise.resolve();
   signedInAccount = accountId;
   if (running) {
     again = true;
@@ -44,14 +49,14 @@ async function refreshOnce(accountId: string) {
     const saved = await readOfflineCopy();
     if (saved && saved.accountId !== accountId) await wipeOfflineCopy();
     const [products, stores, chains, cutOffs, settings] = await Promise.all([
-      api<Product[]>("/products"),
-      api<Store[]>("/stores"),
-      api<Chain[]>("/chains"),
-      api<CutOffs[]>("/cut-offs"),
-      api<Settings>("/settings"),
+      readFromServer<Product[]>("/products"),
+      readFromServer<Store[]>("/stores"),
+      readFromServer<Chain[]>("/chains"),
+      readFromServer<CutOffs[]>("/cut-offs"),
+      readFromServer<Settings>("/settings"),
     ]);
     // The account may have changed while this was fetching: never save one account's data under another.
-    if (accountId !== signedInAccount) return;
+    if (accountId !== signedInAccount || signingOut) return;
     await saveOfflineCopy({ accountId, savedAt: new Date().toISOString(), products, stores, chains, cutOffs, settings });
   } catch (e) {
     // No network or a refused session (already sent to sign in): try again next time. API errors are logged by api().
@@ -68,3 +73,38 @@ export async function offlineCopyIdle(): Promise<void> {
 export function forgetSignedInAccount(): void {
   signedInAccount = undefined;
 }
+
+/**
+ * The account whose data is on the phone: the one the server last said is signed in, else (the app opened with
+ * no network) the offline copy's. Undefined when neither is known.
+ */
+export async function accountOnPhone(): Promise<string | undefined> {
+  return signedInAccount ?? (await readOfflineCopy())?.accountId;
+}
+
+/** How many Sightings signing out would discard: those waiting for the account whose data is on the phone. */
+export async function waitingOnPhone(): Promise<number> {
+  const accountId = await accountOnPhone();
+  return accountId ? (await queuedFor(accountId)).length : 0;
+}
+
+/**
+ * Before signing out on purpose: wipes the offline copy and the account's waiting Sightings (other accounts'
+ * stay), so a shared phone keeps nothing of it. Nothing is saved again until `stayedSignedIn`.
+ */
+export async function wipeAccountFromPhone(): Promise<void> {
+  signingOut = true;
+  const accountId = await accountOnPhone();
+  await wipeOfflineCopy();
+  if (accountId) await wipeQueueOf(accountId);
+  forgetSignedInAccount();
+  resetOfflineStatus();
+}
+
+/** Signing out did not happen: the phone may save the account's data again. */
+export function stayedSignedIn(): void {
+  signingOut = false;
+}
+
+/** Whether the account is signing out on purpose. */
+export const isSigningOut = () => signingOut;

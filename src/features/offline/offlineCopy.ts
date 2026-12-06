@@ -1,5 +1,5 @@
-import { openDB, type DBSchema } from "idb";
 import type { Chain, CutOffs, Product, Settings, Store } from "../../api/types";
+import { withDb } from "./db";
 
 /**
  * What the phone keeps of one account so scanning, Store-from-GPS and the Verdict work with no network or with
@@ -17,33 +17,7 @@ export interface OfflineCopy {
   settings: Settings;
 }
 
-interface GroceriesDb extends DBSchema {
-  /** One record, under COPY_KEY: the copy is always written whole, so it is never half one refresh, half another. */
-  copy: { key: string; value: OfflineCopy };
-}
-
-const DB_NAME = "my-groceries";
-/** Bump it, and add a step to `upgrade`, to add an object store (the Sighting queue). */
-const DB_VERSION = 1;
 const COPY_KEY = "copy";
-
-async function withDb<T>(run: (db: Awaited<ReturnType<typeof open>>) => Promise<T>): Promise<T> {
-  const db = await open();
-  try {
-    return await run(db);
-  } finally {
-    // Not kept open: an open connection would block a later version's upgrade in another tab.
-    db.close();
-  }
-}
-
-function open() {
-  return openDB<GroceriesDb>(DB_NAME, DB_VERSION, {
-    upgrade(db, oldVersion) {
-      if (oldVersion < 1) db.createObjectStore("copy");
-    },
-  });
-}
 
 /** The saved copy, or undefined when there is none. */
 export function readOfflineCopy(): Promise<OfflineCopy | undefined> {

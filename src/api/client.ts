@@ -87,10 +87,19 @@ async function errorMessage(res: Response): Promise<string> {
   return GENERIC_MESSAGE;
 }
 
-/** Calls the JSON API under /api. Writes carry the antiforgery token; a 401 sends the browser to sign in. */
+/**
+ * How long a read waits for the server before giving up as unreachable: on a weak in-store signal, the offline
+ * copy answers instead of the screen hanging.
+ */
+export const READ_TIMEOUT_MS = 5000;
+
+/**
+ * Calls the JSON API under /api. Writes carry the antiforgery token; a 401 sends the browser to sign in. With
+ * `timeoutMs`, a call with no full answer by then is abandoned as a ServerUnreachableError.
+ */
 export async function api<T>(
   path: string,
-  opts: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown } = {},
+  opts: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; timeoutMs?: number } = {},
 ): Promise<T> {
   const method = opts.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
@@ -102,16 +111,30 @@ export async function api<T>(
   // Every write carries the antiforgery token, including bodyless DELETE/POST.
   if (method !== "GET") headers["X-CSRF-TOKEN"] = await getCsrfToken();
 
-  const res = await send("/api" + path, init);
-  if (res.status === 401) {
-    redirectToLogin();
-    throw new ApiError(401, "");
+  const controller = opts.timeoutMs === undefined ? undefined : new AbortController();
+  const timer = controller && setTimeout(() => controller.abort(), opts.timeoutMs);
+  init.signal = controller?.signal;
+  try {
+    const res = await send("/api" + path, init);
+    if (res.status === 401) {
+      redirectToLogin();
+      throw new ApiError(401, "");
+    }
+    if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+    if (res.status === 204) return undefined as T;
+    const text = await res.text();
+    return (text ? JSON.parse(text) : undefined) as T;
+  } catch (e) {
+    // Timed out while the body was still arriving.
+    if (controller?.signal.aborted && !isServerUnreachable(e)) throw new ServerUnreachableError(e);
+    throw e;
+  } finally {
+    clearTimeout(timer);
   }
-  if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
-  if (res.status === 204) return undefined as T;
-  const text = await res.text();
-  return (text ? JSON.parse(text) : undefined) as T;
 }
+
+/** A GET that gives up after READ_TIMEOUT_MS, so that a weak signal falls back to the offline copy. */
+export const readFromServer = <T>(path: string) => api<T>(path, { timeoutMs: READ_TIMEOUT_MS });
 
 /** The text to show a user for a failed call: the server's explanation when it gave one, else a generic line. */
 export function errorText(error: unknown): string {

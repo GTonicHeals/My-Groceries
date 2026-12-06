@@ -1,51 +1,19 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
-import type { CutOffs, Product, Store } from "../../api/types";
-import { catalogApi, itemFixture, productFixture } from "../../test/catalogApi";
+import { itemFixture, productFixture } from "../../test/catalogApi";
 import { cutOffsFixture } from "../../test/cutOffsApi";
 import { fakeGeolocation } from "../../test/fakeGeolocation";
 import { fakeScanner } from "../../test/fakeScanner";
-import { meFixture, settingsFixture } from "../../test/fixtures";
-import { networkDown, openAppOnline, savedOfflineCopy } from "../../test/offline";
+import { meFixture } from "../../test/fixtures";
+import { accountApi as account, HERE, networkDown, openAppOnline, savedOfflineCopy, UPC_A } from "../../test/offline";
 import { renderWithProviders } from "../../test/render";
 import { server } from "../../test/server";
-import { sightingsApi, storeFixture } from "../../test/sightingsApi";
 
 // The phone opens the app online once (which saves the offline copy), then loses the network or the server.
 // Cut-offs: Best price 2, Deal below 2.7 per L; the Item is 2 L, so a tag price of 4 is 2.00 / L.
-
-/** The barcode on the package, a 12-digit UPC-A; the server stores it as the EAN-13 "0" + code. */
-const UPC_A = "012345678905";
-const HERE = { latitude: 45.5017, longitude: -73.5673 };
-
-const milk = () =>
-  productFixture({
-    id: 1,
-    name: "2% milk",
-    measure: "Volume",
-    items: [itemFixture({ id: 11, productId: 1, name: "Natrel 2% milk 2 L", brand: "Natrel", packageSize: 2, barcode: "0" + UPC_A })],
-  });
-const maxi = () => storeFixture({ id: 1, name: "Maxi Laurier", ...HERE });
-
-function account(
-  id: string,
-  { products = [milk()], stores = [maxi()], cutOffs = [cutOffsFixture({ productId: 1 })] }: { products?: Product[]; stores?: Store[]; cutOffs?: CutOffs[] } = {},
-) {
-  const catalog = catalogApi(products);
-  const sightings = sightingsApi({ products: catalog.products, stores });
-  server.use(
-    http.get("/api/me", () => HttpResponse.json(meFixture({ id, email: `${id}@example.test` }))),
-    http.get("/api/settings", () => HttpResponse.json(settingsFixture({ currencySymbol: "€" }))),
-    http.get("/api/cut-offs", () => HttpResponse.json(cutOffs)),
-    http.get("/api/products/:id/cut-offs", ({ params }) => HttpResponse.json(cutOffs.find((c) => c.productId === Number(params.id)))),
-    ...catalog.handlers,
-    ...sightings.handlers,
-  );
-  return { catalog, sightings };
-}
 
 const enterPrice = (price: string) => userEvent.type(screen.getByLabelText("Price on the tag"), price);
 const verdict = () => screen.findByRole("region", { name: "Verdict" });
@@ -122,24 +90,31 @@ describe("Verdicts with the network down", () => {
     expect(within(await verdict()).getByText("Not a deal")).toBeInTheDocument();
   });
 
-  it("keeps what was entered and says the price is not saved, when saving with the network down", async () => {
+  it("falls back to the offline copy when the server is too slow to answer, instead of waiting on a weak signal", async () => {
     account("account-a");
     await openAppOnline("account-a");
+    server.use(http.get("/api/products", () => delay("infinite")));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    renderWithProviders(<App />, { route: "/products" });
+
+    await wait(4000);
+    expect(screen.queryByText("2% milk")).not.toBeInTheDocument();
+    // (waitFor would time out on the faked clock itself.)
+    for (let i = 0; i < 20 && !screen.queryByText("2% milk"); i++) await wait(100);
+    expect(screen.getByText("2% milk")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Offline" })).toHaveTextContent(/^Offline — saved copy from /);
+    // Every read still waiting gives up too (refreshing the copy keeps it as it was).
+    await wait(5000);
+  });
+
+  it("says on Home that there is no saved copy yet when the server can't be reached and nothing was saved", async () => {
     networkDown();
-    renderWithProviders(<App />, { route: "/record" });
-    await findItem("natrel");
-    await userEvent.click(await screen.findByRole("button", { name: /^Natrel 2% milk 2 L/ }));
-    await userEvent.selectOptions(screen.getByLabelText("Store"), "Maxi Laurier");
-    await enterPrice("4");
 
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    renderWithProviders(<App />);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "The server can't be reached, so this price isn't saved yet. What you entered is still here: save again once you're back online.",
-    );
-    expect(screen.getByLabelText("Price on the tag")).toHaveValue(4);
-    expect(screen.getByText("Natrel 2% milk 2 L")).toBeInTheDocument();
-    expect(screen.getByLabelText("Store")).toHaveDisplayValue("Maxi Laurier");
+    expect(await screen.findByText("No saved copy yet — connect once")).toBeInTheDocument();
   });
 });
 

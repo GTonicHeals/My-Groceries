@@ -1,19 +1,26 @@
 import { Link } from "react-router";
 import { useMe } from "../../api/account";
 import { isAuthRedirect, isServerUnreachable } from "../../api/client";
+import { useNoOfflineCopy } from "../offline/useOfflineCopySync";
 import s from "./HomePage.module.css";
 
-/** The signed-in home screen. Empty for now: it says who is signed in. */
+/**
+ * The signed-in home screen: it says who is signed in, or, when the server can't be reached and the phone has
+ * no offline copy, that it needs to connect once.
+ */
 export function HomePage() {
   const me = useMe();
   // With no network the shell says the saved copy is shown; the account is simply not named.
   const offline = me.isError && isServerUnreachable(me.error);
   const failed = me.isError && !offline && !isAuthRedirect(me.error);
+  const noCopy = useNoOfflineCopy(offline);
 
   return (
     <section>
       <h1 className={s.title}>Home</h1>
-      {offline ? null : failed ? (
+      {offline ? (
+        noCopy && <p className={s.account}>No saved copy yet — connect once</p>
+      ) : failed ? (
         <p role="alert">We couldn't load your account. Please try again.</p>
       ) : (
         <p className={s.account}>

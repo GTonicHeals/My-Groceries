@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../api/account";
 import { isServerUnreachable } from "../../api/client";
@@ -35,4 +35,20 @@ export function useOfflineCopySync(): void {
       current = false;
     };
   }, [unreachable]);
+}
+
+/** While `unreachable`: whether the phone has no offline copy the screens could show (false until known). */
+export function useNoOfflineCopy(unreachable: boolean): boolean {
+  const [none, setNone] = useState(false);
+  useEffect(() => {
+    if (!unreachable) return setNone(false);
+    let current = true;
+    void usableOfflineCopy().then((copy) => {
+      if (current) setNone(copy === undefined);
+    });
+    return () => {
+      current = false;
+    };
+  }, [unreachable]);
+  return none;
 }

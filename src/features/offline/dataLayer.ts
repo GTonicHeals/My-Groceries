@@ -1,12 +1,12 @@
-import { api, ApiError, isServerUnreachable } from "../../api/client";
+import { ApiError, isServerUnreachable, readFromServer } from "../../api/client";
 import type { Chain, CutOffs, ItemLookup, Product, Settings, Store } from "../../api/types";
 import type { OfflineCopy } from "./offlineCopy";
 import { statusReporter } from "./status";
 import { usableOfflineCopy } from "./sync";
 
 /**
- * Reads that still answer with no network: the server first; when it can't be reached (never on a 401 or any
- * other answer), the signed-in account's offline copy, and the screens say they show a saved copy. Without a
+ * Reads that still answer with no network: the server first; when it can't be reached or is too slow to answer
+ * (never on a 401 or any other answer), the signed-in account's offline copy, and the screens say they show a saved copy. Without a
  * copy that has the answer, the read fails as it would have.
  */
 export async function readThrough<T>(fromServer: () => Promise<T>, fromCopy: (copy: OfflineCopy) => T | undefined): Promise<T> {
@@ -29,7 +29,7 @@ export async function readThrough<T>(fromServer: () => Promise<T>, fromCopy: (co
 export function readProducts(search: string): Promise<Product[]> {
   const q = search.trim();
   return readThrough(
-    () => api<Product[]>(q ? `/products?q=${encodeURIComponent(q)}` : "/products"),
+    () => readFromServer<Product[]>(q ? `/products?q=${encodeURIComponent(q)}` : "/products"),
     (copy) => (q ? copy.products.filter((p) => matches(p, q.toLowerCase())) : copy.products),
   );
 }
@@ -40,19 +40,19 @@ const matches = (p: Product, text: string) =>
 
 export const readProduct = (id: number) =>
   readThrough(
-    () => api<Product>(`/products/${id}`),
+    () => readFromServer<Product>(`/products/${id}`),
     (copy) => copy.products.find((p) => p.id === id),
   );
 
-export const readStores = () => readThrough(() => api<Store[]>("/stores"), (copy) => copy.stores);
+export const readStores = () => readThrough(() => readFromServer<Store[]>("/stores"), (copy) => copy.stores);
 
-export const readChains = () => readThrough(() => api<Chain[]>("/chains"), (copy) => copy.chains);
+export const readChains = () => readThrough(() => readFromServer<Chain[]>("/chains"), (copy) => copy.chains);
 
-export const readSettings = () => readThrough(() => api<Settings>("/settings"), (copy) => copy.settings);
+export const readSettings = () => readThrough(() => readFromServer<Settings>("/settings"), (copy) => copy.settings);
 
 export const readCutOffs = (productId: number) =>
   readThrough(
-    () => api<CutOffs>(`/products/${productId}/cut-offs`),
+    () => readFromServer<CutOffs>(`/products/${productId}/cut-offs`),
     (copy) => copy.cutOffs.find((c) => c.productId === productId),
   );
 
@@ -61,7 +61,7 @@ export function lookUpBarcode(barcode: string): Promise<ItemLookup | null> {
   return readThrough(
     async () => {
       try {
-        return await api<ItemLookup>(`/items/by-barcode/${encodeURIComponent(barcode)}`);
+        return await readFromServer<ItemLookup>(`/items/by-barcode/${encodeURIComponent(barcode)}`);
       } catch (e) {
         if (e instanceof ApiError && e.status === 404) return null;
         throw e;

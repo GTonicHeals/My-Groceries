@@ -6,3 +6,39 @@
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
+
+.waiting {
+  padding: 0.5rem 1rem;
+  font-size: 0.9rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.waitingTitle {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+.waitingList {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+}
+
+.problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--danger);
+}
+
+.discard {
+  min-height: 44px;
+  padding: 0 0.75rem;
+  font: inherit;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}

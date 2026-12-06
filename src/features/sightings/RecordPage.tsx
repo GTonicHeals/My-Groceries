@@ -19,6 +19,7 @@ import { todayLocal } from "./format";
 import s from "./sightings.module.css";
 import { basisFitting, conditionWording, effectivePriceOf, emptyTag, parseTag, unitPriceOf } from "./tagFields";
 
+// Only when the phone has no account to keep the price for (it was never opened online): otherwise it waits to send.
 const NOT_SAVED_OFFLINE =
   "The server can't be reached, so this price isn't saved yet. What you entered is still here: save again once you're back online.";
 
@@ -30,7 +31,7 @@ interface Chosen {
 /**
  * Record a price at the shelf: find the Item, choose the Store, enter the tag as printed (per package or per
  * weight, with any Condition and regular price) and save. Each Sighting gets its id here; a failed save is retried under the same id, so the server
- * never keeps two.
+ * never keeps two. With no connection the Sighting waits on the phone under that id, to be sent later.
  */
 export function RecordPage() {
   const price = usePriceDisplay();
@@ -90,14 +91,19 @@ export function RecordPage() {
 
   const save = (item: Chosen) => {
     if (!parsed.ok) return;
+    const storeName = stores.data?.find((x) => x.id === Number(storeId))?.name ?? "";
     record.mutate(
-      { id, itemId: item.item.id, storeId: Number(storeId), ...parsed.input },
+      { sighting: { id, itemId: item.item.id, storeId: Number(storeId), ...parsed.input }, itemName: item.item.name, storeName },
       {
         onSuccess: (sighting) => {
-          const store = stores.data?.find((x) => x.id === sighting.storeId)?.name ?? sighting.storeName;
-          const unit =
-            sighting.unitPrice === null ? "" : ` (${price.unitPrice(sighting.unitPrice, item.product.measure)})`;
-          setSaved(`Saved ${sighting.itemName} at ${store}: ${price.tagPrice(sighting.price, sighting.basis)}${unit}`);
+          if (sighting === null) {
+            setSaved(`Waiting to send: ${item.item.name} at ${storeName}: ${price.tagPrice(parsed.input.price, parsed.input.basis)}`);
+          } else {
+            const store = stores.data?.find((x) => x.id === sighting.storeId)?.name ?? sighting.storeName;
+            const unit =
+              sighting.unitPrice === null ? "" : ` (${price.unitPrice(sighting.unitPrice, item.product.measure)})`;
+            setSaved(`Saved ${sighting.itemName} at ${store}: ${price.tagPrice(sighting.price, sighting.basis)}${unit}`);
+          }
           // Ready for the next price at the same Store; a new Sighting needs a new id.
           setChosen(null);
           setSearch("");
