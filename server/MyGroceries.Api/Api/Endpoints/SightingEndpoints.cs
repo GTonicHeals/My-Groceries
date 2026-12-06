@@ -1,6 +1,5 @@
 using System.Security.Claims;
 using MyGroceries.Features.Sightings.Services;
-using MyGroceries.Features.Stores.Services;
 
 namespace MyGroceries.Api;
 
@@ -8,18 +7,6 @@ public static partial class ApiEndpoints
 {
     private static void MapSightings(RouteGroupBuilder api)
     {
-        var stores = api.MapGroup("/stores");
-
-        stores.MapGet("", async (ClaimsPrincipal principal, StoreService storeService, CancellationToken ct) =>
-            Results.Ok((await storeService.ListAsync(AccountId(principal), ct)).Select(StoreResponse.From)));
-
-        stores.MapPost("", (AddStoreRequest req, ClaimsPrincipal principal, StoreService storeService, CancellationToken ct) =>
-            Rejecting(async () =>
-            {
-                var store = await storeService.AddAsync(AccountId(principal), req.Name, ct);
-                return Results.Created($"/api/stores/{store.Id}", StoreResponse.From(store));
-            }));
-
         api.MapGet("/products/{productId:int}/sightings",
             async (int productId, ClaimsPrincipal principal, SightingService sightings, CancellationToken ct) =>
                 await sightings.ListForProductAsync(AccountId(principal), productId, ct) is { } list
@@ -49,14 +36,14 @@ public static partial class ApiEndpoints
             await sightings.DeleteAsync(AccountId(principal), id, ct) ? Results.NoContent() : Results.NotFound());
     }
 
-    /// <summary>Runs a Store or Sighting action, answering a domain rejection as 400.</summary>
+    /// <summary>Runs a Sighting action, answering a domain rejection as 400.</summary>
     private static async Task<IResult> Rejecting(Func<Task<IResult>> action)
     {
         try
         {
             return await action();
         }
-        catch (Exception ex) when (ex is SightingException or StoreException)
+        catch (SightingException ex)
         {
             return BadInput(ex.Message);
         }

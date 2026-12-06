@@ -14,6 +14,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Item> Items => Set<Item>();
     public DbSet<Store> Stores => Set<Store>();
+    public DbSet<Chain> Chains => Set<Chain>();
     public DbSet<Sighting> Sightings => Set<Sighting>();
 
     protected override void OnModelCreating(ModelBuilder builder)
@@ -46,7 +47,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasOne(x => x.Product).WithMany(p => p.Items).HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        builder.Entity<Store>(e => e.Property(x => x.Name).HasMaxLength(Store.NameMaxLength));
+        builder.Entity<Chain>(e =>
+        {
+            // NOCASE: two names differing only in case are the same Chain.
+            e.Property(x => x.Name).HasMaxLength(Chain.NameMaxLength).UseCollation("NOCASE");
+            e.HasIndex(x => new { x.AccountId, x.Name }).IsUnique();
+        });
+
+        builder.Entity<Store>(e =>
+        {
+            e.Property(x => x.Name).HasMaxLength(Store.NameMaxLength);
+            // Removing a Chain detaches its Stores; they stay.
+            e.HasOne<Chain>().WithMany().HasForeignKey(x => x.ChainId).OnDelete(DeleteBehavior.SetNull);
+        });
 
         builder.Entity<Sighting>(e =>
         {

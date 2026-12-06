@@ -66,6 +66,13 @@ export interface Store {
   name: string;
   latitude: number | null;
   longitude: number | null;
+  chainId: number | null;
+}
+
+/** A grocery brand (Maxi, IGA) that Stores optionally belong to. */
+export interface Chain {
+  id: number;
+  name: string;
 }
 
 export type SightingSource = "Shelf" | "Receipt";

@@ -3,7 +3,7 @@ import type { Product, Sighting, SightingInput, Store } from "../api/types";
 import { deriveUnitPrice } from "../features/verdict/unitPrice";
 
 export function storeFixture(overrides: Partial<Store> = {}): Store {
-  return { id: 1, name: "Maxi Laurier", latitude: null, longitude: null, ...overrides };
+  return { id: 1, name: "Maxi Laurier", latitude: null, longitude: null, chainId: null, ...overrides };
 }
 
 type StoredSighting = SightingInput & { id: string };
@@ -83,7 +83,7 @@ export function sightingsApi({
       await record(request, "/stores");
       const { name } = (await request.json()) as { name: string };
       if (!name.trim()) return bad("Name is required.");
-      const store: Store = { id: nextStoreId++, name: name.trim(), latitude: null, longitude: null };
+      const store: Store = { id: nextStoreId++, name: name.trim(), latitude: null, longitude: null, chainId: null };
       stores.push(store);
       return HttpResponse.json(store, { status: 201 });
     }),

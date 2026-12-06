@@ -1,18 +1,10 @@
 using MyGroceries.Features.Sightings.Domain;
 using MyGroceries.Features.Sightings.Services;
-using MyGroceries.Features.Stores.Domain;
 
 namespace MyGroceries.Api;
 
 // Request/response records for the Store and Sighting endpoints. Property names are the wire contract
 // (camelCase JSON, enums as strings, dates as yyyy-MM-dd) and must match src/api/types.ts.
-
-public sealed record StoreResponse(int Id, string Name, double? Latitude, double? Longitude)
-{
-    public static StoreResponse From(Store s) => new(s.Id, s.Name, s.Latitude, s.Longitude);
-}
-
-public sealed record AddStoreRequest(string? Name);
 
 /// <summary>A Special's Condition. A MultiBuy has a quantity; <c>Text</c> is the tag's wording (defaulted when blank).</summary>
 public sealed record ConditionBody(ConditionKind? Kind, int? Quantity, string? Text);

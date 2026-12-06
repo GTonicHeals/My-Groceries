@@ -27,6 +27,9 @@ export function HomePage() {
         <Link to="/products">Products</Link>
       </p>
       <p>
+        <Link to="/stores">Stores</Link>
+      </p>
+      <p>
         <Link to="/settings">Settings</Link>
       </p>
     </section>

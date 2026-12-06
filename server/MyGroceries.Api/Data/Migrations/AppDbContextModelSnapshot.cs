@@ -392,6 +392,30 @@ namespace MyGroceries.Data.Migrations
                     b.ToTable("Sightings");
                 });
 
+            modelBuilder.Entity("MyGroceries.Features.Stores.Domain.Chain", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AccountId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .UseCollation("NOCASE");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId", "Name")
+                        .IsUnique();
+
+                    b.ToTable("Chains");
+                });
+
             modelBuilder.Entity("MyGroceries.Features.Stores.Domain.Store", b =>
                 {
                     b.Property<int>("Id")
@@ -401,6 +425,9 @@ namespace MyGroceries.Data.Migrations
                     b.Property<string>("AccountId")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("ChainId")
+                        .HasColumnType("INTEGER");
 
                     b.Property<double?>("Latitude")
                         .HasColumnType("REAL");
@@ -416,6 +443,8 @@ namespace MyGroceries.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AccountId");
+
+                    b.HasIndex("ChainId");
 
                     b.ToTable("Stores");
                 });
@@ -582,6 +611,15 @@ namespace MyGroceries.Data.Migrations
                     b.Navigation("Store");
                 });
 
+            modelBuilder.Entity("MyGroceries.Features.Stores.Domain.Chain", b =>
+                {
+                    b.HasOne("MyGroceries.Data.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("MyGroceries.Features.Stores.Domain.Store", b =>
                 {
                     b.HasOne("MyGroceries.Data.AppUser", null)
@@ -589,6 +627,11 @@ namespace MyGroceries.Data.Migrations
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("MyGroceries.Features.Stores.Domain.Chain", null)
+                        .WithMany()
+                        .HasForeignKey("ChainId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("MyGroceries.Features.Catalog.Domain.Product", b =>

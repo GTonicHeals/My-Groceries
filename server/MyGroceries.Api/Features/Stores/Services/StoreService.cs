@@ -4,8 +4,11 @@ using MyGroceries.Features.Stores.Domain;
 
 namespace MyGroceries.Features.Stores.Services;
 
-/// <summary>Domain rejection of a Store change. The message is user-facing: the client shows it verbatim.</summary>
+/// <summary>Domain rejection of a Store or Chain change. The message is user-facing: the client shows it verbatim.</summary>
 public sealed class StoreException(string message) : Exception(message);
+
+/// <summary>A refused Store or Chain change (409): the message says why, and the client shows it verbatim.</summary>
+public sealed class StoreConflictException(string message) : Exception(message);
 
 /// <summary>One account's Stores. A Store of another account is never found.</summary>
 public sealed class StoreService(IDbContextFactory<AppDbContext> dbFactory)
@@ -19,16 +22,56 @@ public sealed class StoreService(IDbContextFactory<AppDbContext> dbFactory)
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Id).ToList();
     }
 
-    /// <summary>Adds a Store by name, with no position.</summary>
+    /// <summary>Adds a Store by name, with no position and no Chain.</summary>
     public async Task<Store> AddAsync(string accountId, string? name, CancellationToken ct = default)
     {
-        var trimmed = name?.Trim() ?? "";
-        if (trimmed.Length == 0) throw new StoreException("Name is required.");
-        if (trimmed.Length > Store.NameMaxLength) throw new StoreException($"Name is at most {Store.NameMaxLength} characters.");
-        var store = new Store { AccountId = accountId, Name = trimmed };
+        var store = new Store { AccountId = accountId, Name = ValidName(name) };
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         db.Stores.Add(store);
         await db.SaveChangesAsync(ct);
         return store;
+    }
+
+    /// <summary>
+    /// Renames a Store and sets its Chain (null for none); the position is left alone. Null when the Store, or the
+    /// Chain given, is not the account's.
+    /// </summary>
+    public async Task<Store?> UpdateAsync(string accountId, int id, string? name, int? chainId, CancellationToken ct = default)
+    {
+        var trimmed = ValidName(name);
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var store = await db.Stores.OwnedBy(accountId).FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (store is null) return null;
+        if (chainId is { } cid && !await db.Chains.OwnedBy(accountId).AnyAsync(c => c.Id == cid, ct)) return null;
+        store.Name = trimmed;
+        store.ChainId = chainId;
+        await db.SaveChangesAsync(ct);
+        return store;
+    }
+
+    /// <summary>
+    /// Removes a Store, unless it has Sightings (409), so a Verdict's "seen cheapest at" never names a missing Store.
+    /// False when it is not the account's.
+    /// </summary>
+    public async Task<bool> DeleteAsync(string accountId, int id, CancellationToken ct = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var store = await db.Stores.OwnedBy(accountId).FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (store is null) return false;
+        var sightings = await db.Sightings.OwnedBy(accountId).CountAsync(s => s.StoreId == id, ct);
+        if (sightings > 0)
+            throw new StoreConflictException(
+                $"This Store has {sightings} Sighting{(sightings == 1 ? "" : "s")}, so it cannot be removed. Delete or move its Sightings first.");
+        db.Stores.Remove(store);
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
+
+    private static string ValidName(string? name)
+    {
+        var trimmed = name?.Trim() ?? "";
+        if (trimmed.Length == 0) throw new StoreException("Name is required.");
+        if (trimmed.Length > Store.NameMaxLength) throw new StoreException($"Name is at most {Store.NameMaxLength} characters.");
+        return trimmed;
     }
 }

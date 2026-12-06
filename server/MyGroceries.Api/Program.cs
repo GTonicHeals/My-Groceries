@@ -111,6 +111,7 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<MyGroceries.Features.Settings.Services.AccountSettingsService>();
 builder.Services.AddScoped<MyGroceries.Features.Catalog.Services.CatalogService>();
 builder.Services.AddScoped<MyGroceries.Features.Stores.Services.StoreService>();
+builder.Services.AddScoped<MyGroceries.Features.Stores.Services.ChainService>();
 builder.Services.AddScoped<MyGroceries.Features.Sightings.Services.SightingService>();
 builder.Services.AddScoped<MyGroceries.Features.Verdict.Services.VerdictService>();
 

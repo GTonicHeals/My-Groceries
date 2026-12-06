@@ -15,4 +15,7 @@ public class Store : IAccountOwned
     public string Name { get; set; } = "";
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
+
+    /// <summary>The Chain this Store belongs to, if any. Branches of one Chain stay separate Stores.</summary>
+    public int? ChainId { get; set; }
 }

@@ -5,6 +5,7 @@ import { HomePage } from "./features/home/HomePage";
 import { ScanPage } from "./features/scan/ScanPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { RecordPage } from "./features/sightings/RecordPage";
+import { StoresPage } from "./features/stores/StoresPage";
 import { AppShell } from "./shell/AppShell";
 
 /** Every screen's route. Feature screens live in src/features/<area>. */
@@ -16,6 +17,7 @@ export default function App() {
         <Route path="/record" element={<RecordPage />} />
         <Route path="/scan" element={<ScanPage />} />
         <Route path="/products" element={<ProductsPage />} />
+        <Route path="/stores" element={<StoresPage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/products/:id" element={<ProductPage />} />
         <Route

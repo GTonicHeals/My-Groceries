@@ -28,6 +28,7 @@ public static partial class ApiEndpoints
         MapAccount(api);
         MapSettings(api);
         MapCatalog(api);
+        MapStores(api);
         MapSightings(api);
         MapVerdict(api);
         MapBarcodeLookup(api);

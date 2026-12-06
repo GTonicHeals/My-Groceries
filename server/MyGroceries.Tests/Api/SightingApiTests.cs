@@ -52,7 +52,7 @@ public sealed class SightingApiTests(ApiTestHostFixture fixture) : IClassFixture
         await AddStoreAsync(client, "IGA");
         await AddStoreAsync(client, "Adonis");
 
-        added.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["id", "name", "latitude", "longitude"]);
+        added.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(["id", "name", "latitude", "longitude", "chainId"]);
         added.GetProperty("name").GetString().Should().Be("maxi laurier");
         added.GetProperty("latitude").ValueKind.Should().Be(JsonValueKind.Null);
         added.GetProperty("longitude").ValueKind.Should().Be(JsonValueKind.Null);
