@@ -11,3 +11,4 @@ dist/
 *.sqlite
 *.sqlite3
 .superpowers/
+tools/receipt-eval/out/

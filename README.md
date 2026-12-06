@@ -83,6 +83,8 @@ remove the `deploy` section of the `ollama` service (reading is then much slower
 | `Receipts__DailyLimit` | `20` | Receipts each account may upload per day (UTC). Reading is the costliest thing a stranger could ask for on a public instance. |
 | `Receipts__ReadTimeout` | `00:03:00` | How long one read may take before the receipt is marked as not read (the user can try again). |
 
+To try a different model, prompt or setting against your own receipt photos, see [tools/receipt-eval](tools/receipt-eval/README.md).
+
 ### Settings
 
 Set these as `environment` entries in `docker-compose.yml` (nested settings use `__`):
