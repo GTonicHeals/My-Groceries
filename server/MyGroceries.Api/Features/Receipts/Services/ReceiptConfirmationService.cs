@@ -11,9 +11,10 @@ namespace MyGroceries.Features.Receipts.Services;
 
 /// <summary>
 /// What the app suggests for confirming a read receipt: the Store (<see cref="ReceiptConfirmationService.ProposeStore"/>),
-/// the receipt's date and total, and each line with the price paid per unit. Nothing is saved until confirmed.
+/// the receipt's date, printed subtotal and total, whether it adds up (<see cref="AddUpCheck"/>), and each line with the price paid per unit. Nothing is saved until confirmed.
 /// </summary>
-public sealed record ReceiptProposal(int? StoreId, DateOnly? Date, decimal? Total, IReadOnlyList<ProposedLine> Lines);
+public sealed record ReceiptProposal(
+    int? StoreId, DateOnly? Date, decimal? Subtotal, decimal? Total, AddUpCheck AddUp, IReadOnlyList<ProposedLine> Lines);
 
 /// <summary>
 /// One receipt line as printed, with <c>Price</c>: what was paid for one, the line's price (after its discount or
@@ -77,7 +78,9 @@ public sealed class ReceiptConfirmationService(
         return new ReceiptProposal(
             proposed,
             parsed.Date,
+            parsed.Subtotal,
             parsed.Total,
+            ReceiptAddUp.Of(parsed, style),
             parsed.Lines.Select(l => remembered.TryGetValue(ReceiptName.Normalize(l.Text), out var name)
                 ? new ProposedLine(l.Text, l.Quantity, PaidPerUnit(l, style), name.ItemId, name.Basis)
                 : new ProposedLine(l.Text, l.Quantity, PaidPerUnit(l, style))).ToList());
@@ -133,9 +136,7 @@ public sealed class ReceiptConfirmationService(
     public static AdjustmentStyle AdjustmentStyleOf(ParsedReceipt receipt)
     {
         if (receipt.Subtotal is not { } subtotal) return AdjustmentStyle.Subtracted;
-        var tolerance = 0.01m * receipt.Lines.Count;
-        var linesTotal = receipt.Lines.Sum(l => l.Price ?? 0m);
-        return Math.Abs(linesTotal - subtotal) <= tolerance ? AdjustmentStyle.InPrices : AdjustmentStyle.Subtracted;
+        return Math.Abs(ReceiptAddUp.PricesTotal(receipt) - subtotal) <= ReceiptAddUp.LinesTolerance(receipt) ? AdjustmentStyle.InPrices : AdjustmentStyle.Subtracted;
     }
 
     private static decimal? PaidPerUnit(ReceiptLine line, AdjustmentStyle style)

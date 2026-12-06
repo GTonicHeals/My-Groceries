@@ -1,0 +1,69 @@
+using MyGroceries.Features.Receipts.Domain;
+
+namespace MyGroceries.Features.Receipts.Services;
+
+/// <summary>
+/// One add-up check that could be made: what the reading comes to (<c>Counted</c>), what the receipt prints
+/// (<c>Printed</c>), the difference (<c>Counted</c> less <c>Printed</c>) and whether it is within the check's tolerance.
+/// </summary>
+public sealed record AddUpResult(decimal Counted, decimal Printed, decimal Difference, bool Matches);
+
+/// <summary>
+/// Whether a reading adds up to the receipt's own totals. Each check is null when it could not be made (an input
+/// was not read). <c>AddsUp</c> is true when every check that could be made matches, false when one does not, and
+/// null (nothing to say) when none could be made.
+/// </summary>
+public sealed record AddUpCheck(AddUpResult? Lines, AddUpResult? Total)
+{
+    private IEnumerable<AddUpResult> Made => new[] { Lines, Total }.OfType<AddUpResult>();
+
+    public bool? AddsUp => Made.Any() ? Made.All(r => r.Matches) : null;
+}
+
+/// <summary>The add-up checks, worked out from what was read.</summary>
+public static class ReceiptAddUp
+{
+    private const decimal Cent = 0.01m;
+
+    /// <summary>The line prices as printed, added up (a line whose price was not read counts nothing).</summary>
+    public static decimal PricesTotal(ParsedReceipt receipt) => receipt.Lines.Sum(l => l.Price ?? 0m);
+
+    /// <summary>One cent per line: what the lines may be off the subtotal by.</summary>
+    public static decimal LinesTolerance(ParsedReceipt receipt) => Cent * receipt.Lines.Count;
+
+    /// <summary>
+    /// Lines vs. subtotal: what the lines come to (see <c>LinesCome</c>) against the printed subtotal, within a cent
+    /// per line.
+    /// Subtotal plus taxes vs. total, within a cent.
+    /// </summary>
+    public static AddUpCheck Of(ParsedReceipt receipt, AdjustmentStyle style)
+    {
+        AddUpResult? lines = null;
+        if (receipt.Subtotal is { } subtotal)
+        {
+            lines = Result(LinesCome(receipt, style, subtotal), subtotal, LinesTolerance(receipt));
+        }
+
+        AddUpResult? total = null;
+        if (receipt.Subtotal is { } sub && receipt.Total is { } printedTotal)
+            total = Result(sub + (receipt.Taxes ?? []).Sum(t => t.Amount), printedTotal, Cent);
+
+        return new AddUpCheck(lines, total);
+    }
+
+    /// <summary>
+    /// What the lines come to. When the receipt prints its adjustments in the prices, the prices; otherwise the prices
+    /// less the adjustments, unless the prices alone are nearer the subtotal: a receipt that doesn't add up either way
+    /// (a dropped line) is reported the way that is closest, so the difference is the dropped amount.
+    /// </summary>
+    private static decimal LinesCome(ParsedReceipt receipt, AdjustmentStyle style, decimal subtotal)
+    {
+        var prices = PricesTotal(receipt);
+        if (style == AdjustmentStyle.InPrices) return prices;
+        var subtracted = prices - receipt.Lines.Sum(l => l.Adjustment is { } a ? Math.Abs(a.Amount) : 0m);
+        return Math.Abs(prices - subtotal) < Math.Abs(subtracted - subtotal) ? prices : subtracted;
+    }
+
+    private static AddUpResult Result(decimal counted, decimal printed, decimal tolerance) =>
+        new(counted, printed, counted - printed, Math.Abs(counted - printed) <= tolerance);
+}

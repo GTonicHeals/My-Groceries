@@ -215,6 +215,26 @@ export interface ProposedLine {
   basis: PriceBasis | null;
 }
 
+/** One add-up check made: what the reading comes to, what the receipt prints, and `difference` (counted less printed). */
+export interface AddUpResult {
+  counted: number;
+  printed: number;
+  difference: number;
+  matches: boolean;
+}
+
+/**
+ * Whether a reading adds up to the receipt's own totals, as the server worked it out. A check is null when it could
+ * not be made (an input was not read); `addsUp` is null when none could be.
+ */
+export interface AddUpCheck {
+  /** The lines against the printed subtotal. */
+  lines: AddUpResult | null;
+  /** The subtotal plus taxes against the printed total. */
+  total: AddUpResult | null;
+  addsUp: boolean | null;
+}
+
 /**
  * What confirming a read receipt would save, to start from (nothing is saved yet): the Store proposed from the
  * header or from GPS at upload (null: the user picks), the receipt's date and total, and its lines.
@@ -223,7 +243,9 @@ export interface ReceiptProposal {
   storeId: number | null;
   /** YYYY-MM-DD. */
   date: string | null;
+  subtotal: number | null;
   total: number | null;
+  addUp: AddUpCheck;
   lines: ProposedLine[];
 }
 

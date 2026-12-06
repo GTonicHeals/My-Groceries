@@ -6,6 +6,7 @@ import { useConfirmReceipt, useReceipt, useReceiptProposal } from "../../api/rec
 import { useStores } from "../../api/stores";
 import type { MatchedLine, ReceiptProposal, Store } from "../../api/types";
 import c from "../catalog/catalog.module.css";
+import { AddUpNotice } from "./AddUpNotice";
 import { ReceiptLineMatch, defaultBasis, type LineMatch } from "./ReceiptLineMatch";
 import s from "./receipts.module.css";
 
@@ -113,6 +114,7 @@ function ConfirmForm({ receiptId, proposal, stores }: ConfirmFormProps) {
         <input type="number" inputMode="decimal" min="0" step="0.01" value={total} onChange={(e) => setTotal(e.target.value)} />
       </label>
       <h2 className={c.sectionTitle}>Lines</h2>
+      <AddUpNotice addUp={proposal.addUp} />
       <p className={c.hint}>Find the Item for each line you want in your history. Lines left skipped are not saved.</p>
       <div className={s.lines}>
         {proposal.lines.map((line, i) => (

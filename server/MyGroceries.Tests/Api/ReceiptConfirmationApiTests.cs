@@ -251,6 +251,130 @@ public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IC
         prices.Should().Equal(5.49m, 3.00m);
     }
 
+    // ---- Does the reading add up? ----
+
+    private async Task<JsonElement> ProposedAsync(ParsedReceipt parsed)
+    {
+        var client = await Host.SignedInClientAsync();
+        return await ProposalAsync(client, await ReadReceiptAsync(Host, client, parsed));
+    }
+
+    private static JsonElement? Check(JsonElement proposal, string name) =>
+        proposal.GetProperty("addUp").GetProperty(name) is { ValueKind: not JsonValueKind.Null } check ? check : null;
+
+    private static bool? AddsUp(JsonElement proposal) =>
+        proposal.GetProperty("addUp").GetProperty("addsUp") is { ValueKind: not JsonValueKind.Null } v ? v.GetBoolean() : null;
+
+    private static ParsedReceipt WithTotals(decimal? subtotal, decimal? total, params ReceiptTax[] taxes) =>
+        MaxiReceipt() with { Lines = [Plain("SAUCE", 5.00m), Plain("PAIN", 3.00m)], Subtotal = subtotal, Taxes = taxes, Total = total };
+
+    [Fact]
+    public async Task The_proposal_carries_the_printed_subtotal_and_total()
+    {
+        var proposal = await ProposedAsync(IgaReceipt());
+
+        proposal.GetProperty("subtotal").GetDecimal().Should().Be(50.90m);
+        proposal.GetProperty("total").GetDecimal().Should().Be(50.90m);
+    }
+
+    [Fact]
+    public async Task The_IGA_receipt_with_all_ten_lines_adds_up()
+    {
+        var proposal = await ProposedAsync(IgaReceipt());
+
+        var lines = Check(proposal, "lines")!.Value;
+        lines.GetProperty("counted").GetDecimal().Should().Be(50.90m);
+        lines.GetProperty("printed").GetDecimal().Should().Be(50.90m);
+        lines.GetProperty("difference").GetDecimal().Should().Be(0m);
+        lines.GetProperty("matches").GetBoolean().Should().BeTrue();
+        AddsUp(proposal).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_IGA_receipt_missing_the_CLAS_SCE_TOM_BASILIC_line_reports_the_lines_against_the_subtotal()
+    {
+        // The reader dropped one 4.99 line (the CLAS SCE TOM BASILIC): nine lines are left.
+        var iga = IgaReceipt();
+        var proposal = await ProposedAsync(iga with { Lines = [.. iga.Lines.Take(9)] });
+
+        var lines = Check(proposal, "lines")!.Value;
+        lines.GetProperty("counted").GetDecimal().Should().Be(45.91m);
+        lines.GetProperty("printed").GetDecimal().Should().Be(50.90m);
+        lines.GetProperty("difference").GetDecimal().Should().Be(-4.99m);
+        lines.GetProperty("matches").GetBoolean().Should().BeFalse();
+        AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Lines_with_their_rebates_subtracted_are_checked_against_the_subtotal_that_way()
+    {
+        // 5.49 + 3.00 less the 1.00 rebate = 7.49, which is the subtotal.
+        var proposal = await ProposedAsync(WithLines(7.49m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)) with { Total = null });
+
+        Check(proposal, "lines")!.Value.GetProperty("counted").GetDecimal().Should().Be(7.49m);
+        AddsUp(proposal).Should().BeTrue();
+        // Neither reading matches 5.00: the closer one (7.49, rebate subtracted) is reported.
+        var off = await ProposedAsync(WithLines(5.00m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)) with { Total = null });
+        Check(off, "lines")!.Value.GetProperty("difference").GetDecimal().Should().Be(2.49m);
+    }
+
+    [Fact]
+    public async Task A_rounding_difference_of_a_cent_per_line_still_adds_up_and_more_does_not()
+    {
+        AddsUp(await ProposedAsync(WithTotals(8.02m, null))).Should().BeTrue();
+        var off = await ProposedAsync(WithTotals(8.03m, null));
+
+        AddsUp(off).Should().BeFalse();
+        Check(off, "lines")!.Value.GetProperty("difference").GetDecimal().Should().Be(-0.03m);
+    }
+
+    [Fact]
+    public async Task A_subtotal_plus_taxes_that_makes_the_total_adds_up_within_a_cent()
+    {
+        var proposal = await ProposedAsync(WithTotals(8.00m, 9.20m, new ReceiptTax("TPS", 0.40m), new ReceiptTax("TVQ", 0.80m)));
+
+        var total = Check(proposal, "total")!.Value;
+        total.GetProperty("counted").GetDecimal().Should().Be(9.20m);
+        total.GetProperty("matches").GetBoolean().Should().BeTrue();
+        AddsUp(await ProposedAsync(WithTotals(8.00m, 9.21m, new ReceiptTax("TPS", 0.40m), new ReceiptTax("TVQ", 0.80m)))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_subtotal_plus_taxes_that_does_not_make_the_total_is_reported_with_its_difference()
+    {
+        var proposal = await ProposedAsync(WithTotals(8.00m, 10.00m, new ReceiptTax("TPS", 0.40m), new ReceiptTax("TVQ", 0.80m)));
+
+        var total = Check(proposal, "total")!.Value;
+        total.GetProperty("counted").GetDecimal().Should().Be(9.20m);
+        total.GetProperty("printed").GetDecimal().Should().Be(10.00m);
+        total.GetProperty("difference").GetDecimal().Should().Be(-0.80m);
+        total.GetProperty("matches").GetBoolean().Should().BeFalse();
+        Check(proposal, "lines")!.Value.GetProperty("matches").GetBoolean().Should().BeTrue();
+        AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Without_a_subtotal_neither_check_is_made_and_without_a_total_only_the_lines_are()
+    {
+        var none = await ProposedAsync(WithTotals(null, 9.20m));
+        Check(none, "lines").Should().BeNull();
+        Check(none, "total").Should().BeNull();
+        AddsUp(none).Should().BeNull();
+
+        var noTotal = await ProposedAsync(WithTotals(8.00m, null));
+        Check(noTotal, "lines").Should().NotBeNull();
+        Check(noTotal, "total").Should().BeNull();
+        AddsUp(noTotal).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_receipt_read_before_taxes_were_kept_still_proposes_with_the_taxes_counted_as_nothing()
+    {
+        var proposal = await ProposedAsync(WithTotals(8.00m, 8.00m) with { Taxes = null! });
+
+        AddsUp(proposal).Should().BeTrue();
+    }
+
     [Fact]
     public async Task Quantities_and_weighed_lines_divide_to_a_price_per_unit_whichever_style_the_receipt_prints()
     {
