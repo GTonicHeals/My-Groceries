@@ -15,84 +15,19 @@ namespace MyGroceries.Features.Receipts.Services;
 /// </summary>
 public sealed partial class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions> options, TimeProvider clock, ILogger<OllamaReceiptReader> logger) : IReceiptReader
 {
-    private const string Instructions = """
-        You read grocery store receipts, in French or English. Copy what is printed; do not guess or invent anything.
-        Use null for anything not printed. Numbers are plain decimals with a dot ("12,49" becomes 12.49), without currency symbols.
-
-        Header
-        - store.name: the store and its branch from the header, including a welcome line: "BIENVENUE CHEZ COOP IGA EXTRA CARAQUET"
-          is the name "COOP IGA EXTRA CARAQUET", not just "IGA". "WELCOME TO ..." works the same way.
-        - store.address: the street address, city and postal code printed under the name, when printed.
-        - date: the purchase date exactly as printed, with its separators; do not reorder or reformat it.
-
-        lines: one entry for every purchased item, top to bottom, with its text exactly as printed.
-        - List a line once for every time it is printed, even when it is identical to the line before. Never merge or drop repeats.
-        - quantity: a weight such as 1.234 for items sold by weight, otherwise the count; 1 when not printed.
-        - price: the price printed for the line.
-        - Skip anything that is not a purchase: section headings ("EPICERIE", "PRODUITS LAITIERS"), loyalty points ("POINTS OBTENUS"),
-          payment method and amount tendered, card or member numbers, change, and the item count line.
-
-        adjustment: a rebate, discount, coupon or member-price line ("RABAIS SUR LE PRIX COURANT", "COUPON", "PRIX MEMBRE").
-        - Attach it to the line printed directly above it (the item it follows), never to the item below, and never list it as a line of its own.
-        - kind is "discount" or "memberPrice"; text is the line as printed; amount is the saving printed, negative for money off.
-          Do not work out whether the line's price already has it taken off.
-
-        Totals
-        - subtotal: the "SOUS-TOTAL" / "Subtotal" amount. total: the final amount due, "TOTAL" / "Total".
-        - taxes: one entry per tax line ("Taxe", "TPS", "TVQ", "TVH", "GST", "HST", "QST") with its name and amount.
-        - itemCount: the number of articles printed on the receipt, such as "Nombre d'articles 10" or "Items 10".
-        """;
+    private static readonly string Instructions = Embedded("ReceiptReadingInstructions.txt");
 
     /// <summary>The JSON schema Ollama's structured output must follow.</summary>
-    private static readonly JsonElement Schema = JsonDocument.Parse("""
-        {
-          "type": "object",
-          "properties": {
-            "store": {
-              "type": "object",
-              "properties": { "name": { "type": ["string", "null"] }, "address": { "type": ["string", "null"] } },
-              "required": ["name", "address"]
-            },
-            "date": { "type": ["string", "null"] },
-            "lines": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": {
-                  "text": { "type": "string" },
-                  "quantity": { "type": ["number", "null"] },
-                  "price": { "type": ["number", "null"] },
-                  "adjustment": {
-                    "type": ["object", "null"],
-                    "properties": {
-                      "kind": { "type": "string", "enum": ["discount", "memberPrice"] },
-                      "text": { "type": ["string", "null"] },
-                      "amount": { "type": "number", "description": "the saving printed on the line, negative for money off; do not decide whether it was already taken off" }
-                    },
-                    "required": ["kind", "text", "amount"]
-                  }
-                },
-                "required": ["text", "quantity", "price", "adjustment"]
-              }
-            },
-            "subtotal": { "type": ["number", "null"] },
-            "taxes": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "properties": { "name": { "type": "string" }, "amount": { "type": "number" } },
-                "required": ["name", "amount"]
-              }
-            },
-            "total": { "type": ["number", "null"] },
-            "itemCount": {
-              "type": ["integer", "null"],
-              "description": "the number of articles printed on the receipt, such as 'Nombre d'articles 10', or null"
-            }
-          },
-          "required": ["store", "date", "lines", "subtotal", "taxes", "total", "itemCount"]
-        }
-        """).RootElement;
+    private static readonly JsonElement Schema = JsonDocument.Parse(Embedded("ReceiptReadingSchema.json")).RootElement;
+
+    /// <summary>An embedded text file next to this reader (shared with tools/receipt-eval, which reads the same files from the repo).</summary>
+    private static string Embedded(string name)
+    {
+        using var stream = typeof(OllamaReceiptReader).Assembly.GetManifestResourceStream($"MyGroceries.Features.Receipts.Services.{name}")
+            ?? throw new InvalidOperationException($"Embedded resource {name} is missing.");
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd().TrimEnd();
+    }
 
     private static readonly JsonSerializerOptions ContentJson = new(JsonSerializerDefaults.Web)
     {
