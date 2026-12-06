@@ -166,7 +166,7 @@ export function RecordPage() {
               unitPrice={unitPrice}
               cutOffs={cutOffs}
               measure={chosen.product.measure}
-              conditionText={parsed.input.condition ? conditionWording(tag, price.money) : undefined}
+              conditionText={parsed.input.condition ? conditionWording(tag, price.conditionAmount) : undefined}
               claimed={
                 parsed.claimed === null ? undefined : { regularPrice: parsed.claimed, effectivePrice: effectivePriceOf(parsed) }
               }

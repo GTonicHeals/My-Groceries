@@ -73,6 +73,21 @@ describe("Unit prices in the account's display units", () => {
     expect(verdict).toHaveTextContent("Deal");
   });
 
+  it.each([
+    ["5", "2 for €5"],
+    ["2.5", "2 for €2.5"],
+  ])("words a MultiBuy's default Condition at %s exactly as the server stores it", async (total, wording) => {
+    setUp({ currencySymbol: "€" });
+    await enterPriceOnTheRecordPage(total);
+
+    await userEvent.click(screen.getByLabelText("Special"));
+    await userEvent.selectOptions(screen.getByLabelText("Condition"), "MultiBuy");
+    await userEvent.type(screen.getByLabelText("Quantity to buy"), "2");
+
+    expect(await screen.findByRole("region", { name: "Verdict" })).toHaveTextContent(`Condition: ${wording}`);
+    expect(screen.getByLabelText("Condition wording")).toHaveAttribute("placeholder", "Leave blank for “2 for €5”");
+  });
+
   it("shows the Unit price in the price history in Metric", async () => {
     setUp({ currencySymbol: "£", displayUnits: "Metric" });
     renderWithProviders(<App />, { route: "/products/1" });

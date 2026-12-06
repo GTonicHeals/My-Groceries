@@ -1,6 +1,6 @@
 import { useSettings } from "../../api/settings";
 import type { Measure, PriceBasis } from "../../api/types";
-import { formatMoney, formatTagPrice, formatUnitPrice, type PriceDisplay } from "./pricing";
+import { conditionAmount, formatMoney, formatTagPrice, formatUnitPrice, type PriceDisplay } from "./pricing";
 
 const DEFAULTS: PriceDisplay = { currencySymbol: "$", displayUnits: "Metric" };
 
@@ -13,6 +13,7 @@ export function usePriceDisplay() {
   return {
     currencySymbol: display.currencySymbol,
     money: (value: number) => formatMoney(display.currencySymbol, value),
+    conditionAmount: (value: number) => conditionAmount(display.currencySymbol, value),
     unitPrice: (value: number, measure: Measure) => formatUnitPrice(display, value, measure),
     tagPrice: (value: number, basis: PriceBasis) => formatTagPrice(display, value, basis),
   };

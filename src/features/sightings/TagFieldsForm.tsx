@@ -92,7 +92,7 @@ export function TagFieldsForm({ value, onChange, measure, soldAs, currency }: Ta
               <input
                 value={value.conditionText}
                 onChange={(e) => set({ conditionText: e.target.value })}
-                placeholder={value.condition === "Member" ? "Member price" : "Leave blank for “2 for $5”"}
+                placeholder={value.condition === "Member" ? "Member price" : `Leave blank for “2 for ${currency}5”`}
                 maxLength={60}
               />
             </label>

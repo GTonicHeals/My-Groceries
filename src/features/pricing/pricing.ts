@@ -17,6 +17,14 @@ const US_UNIT: Partial<Record<Measure, { baseUnits: number; label: string }>> = 
 /** Two decimals, more only when the amount has them (a Unit price such as 2.495). */
 const amount = new Intl.NumberFormat("en", { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: false });
 
+/** An amount inside a Condition's default wording, as the server words it: up to two decimals, none when whole. */
+const wordingAmount = new Intl.NumberFormat("en", { minimumFractionDigits: 0, maximumFractionDigits: 2, useGrouping: false });
+
+/** "€5" or "€2.5": the amount in a MultiBuy's default wording ("2 for €5"), identical to what the server stores. */
+export function conditionAmount(symbol: string, value: number): string {
+  return `${symbol}${wordingAmount.format(value)}`;
+}
+
 export function formatMoney(symbol: string, value: number): string {
   return `${symbol}${amount.format(value)}`;
 }
