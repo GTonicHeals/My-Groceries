@@ -160,15 +160,20 @@ public sealed partial class OllamaReceiptReader(HttpClient http, IOptions<Ollama
 
     private ParsedReceipt? ToParsed(ModelReceipt read)
     {
-        var lines = (read.Lines ?? [])
-            .Where(l => !string.IsNullOrWhiteSpace(l.Text))
-            .Select(l => new ReceiptLine(l.Text!.Trim(), l.Quantity, l.Price, ToAdjustment(l.Adjustment)))
-            .ToList();
+        var lines = ReceiptPlausibility.Lines(
+            (read.Lines ?? [])
+                .Where(l => !string.IsNullOrWhiteSpace(l.Text))
+                .Select(l => new ReceiptLine(
+                    l.Text!.Trim(), ReceiptPlausibility.Quantity(l.Quantity), l.Price, ReceiptPlausibility.Adjustment(ToAdjustment(l.Adjustment), l.Price)))
+                .ToList(),
+            read.Subtotal, read.Total);
         if (lines.Count == 0 && read.Total is null) return null;
-        var taxes = (read.Taxes ?? [])
-            .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Amount is not null)
-            .Select(t => new ReceiptTax(t.Name!.Trim(), t.Amount!.Value))
-            .ToList();
+        var taxes = ReceiptPlausibility.Taxes(
+            (read.Taxes ?? [])
+                .Where(t => !string.IsNullOrWhiteSpace(t.Name) && t.Amount is not null)
+                .Select(t => new ReceiptTax(t.Name!.Trim(), t.Amount!.Value))
+                .ToList(),
+            read.Subtotal, read.Total);
         var date = ParsePrintedDate(read.Date, DateOnly.FromDateTime(clock.GetLocalNow().DateTime));
         return new ParsedReceipt(
             new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total, WholeCount(read.ItemCount));
@@ -216,7 +221,7 @@ public sealed partial class OllamaReceiptReader(HttpClient http, IOptions<Ollama
                 amount)
             : null;
 
-    private static string? Clean(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
+    private static string? Clean(string? text) => ReceiptPlausibility.Text(text);
 
     private sealed record ChatRequest(
         string Model, IReadOnlyList<ChatMessage> Messages, bool Stream, JsonElement Format, ChatOptions Options);

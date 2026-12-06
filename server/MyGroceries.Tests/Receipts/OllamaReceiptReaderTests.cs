@@ -14,7 +14,7 @@ namespace MyGroceries.Tests.Receipts;
 /// The Ollama receipt reader at its HTTP boundary: the real reader over a stub message handler that records the
 /// request and returns a scripted Ollama /api/chat response. These cover the contract with Ollama, not the prompt.
 /// </summary>
-public sealed class OllamaReceiptReaderTests
+public sealed partial class OllamaReceiptReaderTests
 {
     private const string FullReceiptJson = """
         {
