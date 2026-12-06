@@ -73,6 +73,20 @@ public sealed class ApiSecurityTests(ApiTestHostFixture fixture) : IClassFixture
     }
 
     [Fact]
+    public async Task A_stale_antiforgery_token_is_refused_with_its_own_problem_type_so_the_client_can_fetch_a_fresh_one()
+    {
+        var client = await Host.SignedInClientAsync();
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", "a-token-from-an-earlier-session");
+
+        var res = await client.PutAsJsonAsync("/api/settings", SettingsApiTests.ValidSettings);
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await res.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        problem.GetProperty("type").GetString().Should().Be("urn:my-groceries:antiforgery");
+    }
+
+    [Fact]
     public async Task Every_write_route_refuses_a_call_without_the_antiforgery_header()
     {
         var client = await Host.SignedInClientAsync();

@@ -10,6 +10,9 @@ namespace MyGroceries.Api;
 /// </summary>
 internal sealed class AntiforgeryFilter(IAntiforgery antiforgery) : IEndpointFilter
 {
+    /// <summary>The ProblemDetails <c>type</c> of a rejected token.</summary>
+    public const string ProblemType = "urn:my-groceries:antiforgery";
+
     public async ValueTask<object?> InvokeAsync(
         EndpointFilterInvocationContext context, EndpointFilterDelegate next)
     {
@@ -22,8 +25,10 @@ internal sealed class AntiforgeryFilter(IAntiforgery antiforgery) : IEndpointFil
         }
         catch (AntiforgeryValidationException)
         {
+            // Its own problem type: the client then fetches a fresh token and tries again (a page open across a
+            // new sign-in holds a stale one), rather than taking it for a refusal of what was sent.
             return Results.Problem(
-                "Invalid or missing antiforgery token.", statusCode: StatusCodes.Status400BadRequest);
+                "Invalid or missing antiforgery token.", statusCode: StatusCodes.Status400BadRequest, type: ProblemType);
         }
 
         return await next(context);

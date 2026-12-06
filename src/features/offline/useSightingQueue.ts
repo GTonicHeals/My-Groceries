@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../../api/account";
 import { isServerUnreachable } from "../../api/client";
 import { CUT_OFFS } from "../../api/cutOffs";
@@ -46,14 +46,17 @@ export function useWaitingSightings(): QueuedSighting[] {
 /**
  * Sends the waiting Sightings while the app is open: when it opens (or after signing in) and the server says
  * who is signed in, when the phone comes back online, and every RETRY_INTERVAL_MS while `someWait` (some are
- * waiting that don't need attention). With nobody known to be signed in yet, those moments ask the server again
- * first.
+ * waiting that don't need attention), and after any other save gets through while some wait (the server is
+ * evidently reachable again). Never while the browser says it is offline. With nobody known to be signed in yet, those moments ask the server again first. Returns
+ * a way to send them now (after "Try again").
  */
-export function useSightingQueueSync(someWait: boolean): void {
+export function useSightingQueueSync(someWait: boolean): () => void {
   const accountId = useMe().data?.id;
   const queryClient = useQueryClient();
 
   const send = useCallback(() => {
+    // The browser says there is no network: wait for it to say it is back.
+    if (!onlineManager.isOnline()) return;
     if (!accountId) return void queryClient.refetchQueries({ queryKey: ["me"] });
     void sendWaitingSightings(accountId).then((sent) => {
       if (sent === 0) return;
@@ -74,6 +77,14 @@ export function useSightingQueueSync(someWait: boolean): void {
   useEffect(() => {
     if (!someWait) return;
     const retry = setInterval(send, RETRY_INTERVAL_MS);
-    return () => clearInterval(retry);
-  }, [someWait, send]);
+    const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
+      if (event.type === "updated" && event.action.type === "success") send();
+    });
+    return () => {
+      clearInterval(retry);
+      unsubscribe();
+    };
+  }, [someWait, send, queryClient]);
+
+  return send;
 }

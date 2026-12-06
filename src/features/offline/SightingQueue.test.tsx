@@ -25,11 +25,15 @@ async function recordMilk(price: string) {
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
 }
 
-/** Records the milk at each price with no network, each one waiting to send. */
+const listed = () => (waiting() ? within(waiting()!).getAllByRole("listitem").length : 0);
+
+/** Records the milk at each price with no network, each one waiting to send (and listed as such). */
 async function recordOffline(...prices: string[]) {
   for (const price of prices) {
+    const before = listed();
     await recordMilk(price);
     expect(await screen.findByText(`Waiting to send: Natrel 2% milk 2 L at Maxi Laurier: €${Number(price).toFixed(2)}`)).toBeInTheDocument();
+    await waitFor(() => expect(listed()).toBe(before + 1));
   }
 }
 
@@ -160,6 +164,106 @@ describe("Sightings saved with no connection", () => {
 
     await waitFor(() => expect(waiting()).not.toBeInTheDocument());
     expect(await savedSightingQueue()).toEqual([]);
+  });
+
+  it("that the server refused can be tried again, in their place ahead of later ones", async () => {
+    const { sightings } = accountApi("account-a");
+    await openAppOnline("account-a");
+    await recordWithNoSignal("4");
+    let refusing = true;
+    server.use(
+      http.post("/api/sightings", () =>
+        refusing ? HttpResponse.json({ status: 400, detail: "That Store was removed." }, { status: 400 }) : undefined,
+      ),
+    );
+    networkBack();
+    expect(await screen.findByText("Needs attention: That Store was removed.")).toBeInTheDocument();
+    // Another price with no signal waits behind it.
+    networkDown();
+    await recordOffline("5");
+    refusing = false;
+
+    await userEvent.click(within(within(waiting()!).getAllByRole("listitem")[0]).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(screen.queryByText(/^Needs attention/)).not.toBeInTheDocument());
+    expect(within(waiting()!).getAllByRole("listitem").map((e) => e.textContent)).toEqual([
+      "Natrel 2% milk 2 L at Maxi Laurier: €4.00",
+      "Natrel 2% milk 2 L at Maxi Laurier: €5.00",
+    ]);
+    networkBack();
+    await waitFor(() => expect(waiting()).not.toBeInTheDocument());
+    expect(sightings.sightings.map((s) => s.price)).toEqual([4, 5]);
+  });
+
+  it("are tried again on the next run when the server says too many requests, without needing attention", async () => {
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { sightings } = accountApi("account-a");
+    await openAppOnline("account-a");
+    await recordWithNoSignal("4", "5");
+    let busy = true;
+    let tries = 0;
+    server.use(
+      http.post("/api/sightings", () => {
+        if (!busy) return undefined;
+        tries++;
+        return new HttpResponse(null, { status: 429 });
+      }),
+    );
+
+    networkBack();
+
+    await waitFor(() => expect(tries).toBe(1));
+    await waitingCount(2);
+    expect(screen.queryByText(/^Needs attention/)).not.toBeInTheDocument();
+    expect(sightings.sightings).toEqual([]);
+    busy = false;
+    networkBack();
+    await waitFor(() => expect(waiting()).not.toBeInTheDocument());
+    expect(sightings.sightings.map((s) => s.price)).toEqual([4, 5]);
+    consoleError.mockRestore();
+  });
+
+  it("are sent with a fresh antiforgery token when the one the page held went stale", async () => {
+    const { sightings } = accountApi("account-a");
+    await openAppOnline("account-a");
+    renderWithProviders(<App />, { route: "/record" });
+    // Saved online first: the page now holds a token.
+    await recordMilk("3");
+    expect(await screen.findByText(/^Saved Natrel 2% milk 2 L at Maxi Laurier: €3\.00/)).toBeInTheDocument();
+    // The account signed in again elsewhere: the token the page holds is refused from now on.
+    let refused = 0;
+    server.use(
+      http.get("/api/antiforgery/token", () => HttpResponse.json({ token: "fresh-token" })),
+      http.post("/api/sightings", ({ request }) => {
+        if (request.headers.get("X-CSRF-TOKEN") === "fresh-token") return undefined;
+        refused++;
+        return HttpResponse.json(
+          { type: "urn:my-groceries:antiforgery", title: "Bad Request", status: 400, detail: "Invalid or missing antiforgery token." },
+          { status: 400 },
+        );
+      }),
+    );
+    networkDown();
+    await recordOffline("4");
+
+    networkBack();
+
+    await waitFor(() => expect(waiting()).not.toBeInTheDocument());
+    expect(refused).toBe(1);
+    expect(sightings.sightings.map((s) => s.price)).toEqual([3, 4]);
+  });
+
+  it("are sent as soon as another save gets through", async () => {
+    const { sightings } = accountApi("account-a");
+    await openAppOnline("account-a");
+    server.use(http.post("/api/sightings", () => HttpResponse.error(), { once: true }));
+    renderWithProviders(<App />, { route: "/record" });
+    await recordOffline("4");
+
+    await recordMilk("5");
+
+    await waitFor(() => expect(waiting()).not.toBeInTheDocument());
+    expect(sightings.sightings.map((s) => s.price).sort()).toEqual([4, 5]);
   });
 });
 

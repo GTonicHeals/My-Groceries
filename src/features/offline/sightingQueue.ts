@@ -58,8 +58,13 @@ export function removeQueued(seq: number): Promise<void> {
   return changing(withDb((db) => db.delete("queue", seq)));
 }
 
-/** Keeps a Sighting the server refused, with its reason, until the user discards it. */
-export function markNeedsAttention(seq: number, problem: string): Promise<void> {
+/** Keeps a Sighting the server refused, with its reason, until the user tries it again or discards it. */
+export const markNeedsAttention = (seq: number, problem: string) => setProblem(seq, problem);
+
+/** Puts a Sighting that needed attention back to waiting, in its place in the order saved. */
+export const markWaiting = (seq: number) => setProblem(seq, null);
+
+function setProblem(seq: number, problem: string | null): Promise<void> {
   return changing(
     withDb(async (db) => {
       const entry = await db.get("queue", seq);

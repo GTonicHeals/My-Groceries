@@ -23,7 +23,7 @@ const discardWarning = (count: number) =>
 export function AppShell({ children }: { children: ReactNode }) {
   useOfflineCopySync();
   const waiting = useWaitingSightings();
-  useSightingQueueSync(waiting.some((e) => e.problem === null));
+  const sendWaiting = useSightingQueueSync(waiting.some((e) => e.problem === null));
   const [signingOut, setSigningOut] = useState(false);
   // How many waiting Sightings signing out would discard, while asking whether to.
   const [discarding, setDiscarding] = useState(0);
@@ -57,7 +57,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </button>
       </header>
       <OfflineIndicator />
-      <WaitingSightings entries={waiting} />
+      <WaitingSightings entries={waiting} onTryAgain={sendWaiting} />
       {error && (
         <p className={s.error} role="alert">
           {error}

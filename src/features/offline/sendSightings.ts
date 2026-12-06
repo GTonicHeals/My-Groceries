@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { api, ApiError, errorText, isServerUnreachable, ServerUnreachableError } from "../../api/client";
+import { api, ApiError, errorText, isAntiforgeryRejection, isServerUnreachable, ServerUnreachableError } from "../../api/client";
 import type { Sighting } from "../../api/types";
 import { enqueueSighting, markNeedsAttention, queuedFor, removeQueued, type NewQueuedSighting } from "./sightingQueue";
 import { accountOnPhone, isSigningOut, refreshOfflineCopy } from "./sync";
@@ -34,8 +34,9 @@ let runFor = "";
 
 /**
  * Sends `accountId`'s waiting Sightings to the server, one at a time in the order saved; resolves with how many
- * were sent. A Sighting the server refuses (a 4xx) is kept as needing attention and the run goes on. No answer,
- * a server failure or a refused session (sent to sign in) stops the run: the rest wait for the next one. Other
+ * were sent. A Sighting the server refuses (a 4xx about it) is kept as needing attention and the run goes on. No
+ * answer, a server failure, a passing answer (408, 429, a stale antiforgery token) or a refused session (sent to
+ * sign in) stops the run: that one and the rest wait for the next. Other
  * accounts' Sightings are never sent. The offline copy is refreshed once after a run that sent any.
  */
 export function sendWaitingSightings(accountId: string): Promise<number> {
@@ -72,6 +73,19 @@ async function exclusively(send: () => Promise<number>): Promise<number> {
   return locks.request(LOCK_NAME, { ifAvailable: true }, (lock) => (lock ? send() : 0));
 }
 
+/** Answers that may well differ later: a timeout (408), too many requests (429), and a stale antiforgery token. */
+const PASSING = new Set([408, 429]);
+
+/**
+ * The server refused this Sighting itself (a 4xx about what was sent), so sending it again as it is won't help.
+ * Not a refused session (401), a passing answer, or a server failure (5xx).
+ */
+function isRefusal(e: unknown): e is ApiError {
+  return (
+    e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401 && !PASSING.has(e.status) && !isAntiforgeryRejection(e)
+  );
+}
+
 async function sendInOrder(accountId: string): Promise<number> {
   let sent = 0;
   while (!isSigningOut()) {
@@ -80,11 +94,11 @@ async function sendInOrder(accountId: string): Promise<number> {
     try {
       await recordOnServer(next.sighting);
     } catch (e) {
-      if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401) {
+      if (isRefusal(e)) {
         await markNeedsAttention(next.seq, errorText(e));
         continue;
       }
-      // No answer, a refused session or a server failure (logged by api()): the rest wait for the next run.
+      // No answer, a refused session or a passing failure (logged by api()): the rest wait for the next run.
       if (!isServerUnreachable(e) && !(e instanceof ApiError)) console.error("Sending a waiting Sighting failed", e);
       break;
     }

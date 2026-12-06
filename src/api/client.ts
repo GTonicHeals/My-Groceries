@@ -3,14 +3,24 @@ const GENERIC_MESSAGE = "Something went wrong. Please try again.";
 export class ApiError extends Error {
   status: number;
   userMessage: string;
+  /** The ProblemDetails `type` the server answered with, when it gave one. */
+  problemType: string | undefined;
 
-  constructor(status: number, userMessage: string) {
+  constructor(status: number, userMessage: string, problemType?: string) {
     super(userMessage || `Request failed (${status}).`);
     this.name = "ApiError";
     this.status = status;
     this.userMessage = userMessage;
+    this.problemType = problemType;
   }
 }
+
+/** The server's problem type for a write whose antiforgery token it refused (missing, or from an earlier session). */
+export const ANTIFORGERY_PROBLEM = "urn:my-groceries:antiforgery";
+
+/** The server refused the antiforgery token, not what was sent: a fresh token may well succeed. */
+export const isAntiforgeryRejection = (error: unknown): boolean =>
+  error instanceof ApiError && error.problemType === ANTIFORGERY_PROBLEM;
 
 const UNREACHABLE_MESSAGE = "The server can't be reached. Check your connection and try again.";
 
@@ -67,24 +77,23 @@ export async function getCsrfToken(): Promise<string> {
 }
 
 // 400 and 409 bodies are ProblemDetails (detail ?? title) or a bare JSON string: shown verbatim.
-// Anything else is logged and replaced with a generic message.
-async function errorMessage(res: Response): Promise<string> {
+// Anything else is logged and replaced with a generic message. A ProblemDetails `type` is kept.
+async function errorFrom(res: Response): Promise<ApiError> {
   let payload: unknown;
   try {
     payload = await res.json();
   } catch {
     /* non-JSON body */
   }
+  const p = payload && typeof payload === "object" ? (payload as { detail?: unknown; title?: unknown; type?: unknown }) : {};
+  const type = typeof p.type === "string" ? p.type : undefined;
   if (res.status === 400 || res.status === 409) {
-    if (typeof payload === "string" && payload) return payload;
-    if (payload && typeof payload === "object") {
-      const p = payload as { detail?: unknown; title?: unknown };
-      const text = p.detail || p.title;
-      if (typeof text === "string" && text) return text;
-    }
+    if (typeof payload === "string" && payload) return new ApiError(res.status, payload);
+    const text = p.detail || p.title;
+    if (typeof text === "string" && text) return new ApiError(res.status, text, type);
   }
   console.error(`API request failed (${res.status})`, payload);
-  return GENERIC_MESSAGE;
+  return new ApiError(res.status, GENERIC_MESSAGE, type);
 }
 
 /**
@@ -93,14 +102,24 @@ async function errorMessage(res: Response): Promise<string> {
  */
 export const READ_TIMEOUT_MS = 5000;
 
+type ApiOptions = { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; timeoutMs?: number };
+
 /**
- * Calls the JSON API under /api. Writes carry the antiforgery token; a 401 sends the browser to sign in. With
+ * Calls the JSON API under /api. Writes carry the antiforgery token; one the server refuses (from an earlier
+ * session) is dropped and the write is sent once more with a fresh one. A 401 sends the browser to sign in. With
  * `timeoutMs`, a call with no full answer by then is abandoned as a ServerUnreachableError.
  */
-export async function api<T>(
-  path: string,
-  opts: { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; timeoutMs?: number } = {},
-): Promise<T> {
+export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+  try {
+    return await request<T>(path, opts);
+  } catch (e) {
+    // The server refused the write before acting on it: sending it again is safe.
+    if (!isAntiforgeryRejection(e)) throw e;
+    return await request<T>(path, opts);
+  }
+}
+
+async function request<T>(path: string, opts: ApiOptions): Promise<T> {
   const method = opts.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   const init: RequestInit = { method, credentials: "same-origin", headers };
@@ -120,7 +139,12 @@ export async function api<T>(
       redirectToLogin();
       throw new ApiError(401, "");
     }
-    if (!res.ok) throw new ApiError(res.status, await errorMessage(res));
+    if (!res.ok) {
+      const error = await errorFrom(res);
+      // Never keep a token the server refused: the next write fetches a fresh one.
+      if (isAntiforgeryRejection(error)) csrfToken = undefined;
+      throw error;
+    }
     if (res.status === 204) return undefined as T;
     const text = await res.text();
     return (text ? JSON.parse(text) : undefined) as T;
