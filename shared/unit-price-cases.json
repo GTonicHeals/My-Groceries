@@ -4,5 +4,16 @@
   { "name": "a single each", "price": 1.25, "packageSize": 1, "unitPrice": 1.25 },
   { "name": "rounds to four decimals", "price": 1, "packageSize": 3, "unitPrice": 0.3333 },
   { "name": "rounds the half up", "price": 0.00005, "packageSize": 1, "unitPrice": 0.0001 },
-  { "name": "a package with no size has no Unit price", "price": 5, "packageSize": 0, "unitPrice": null }
+  { "name": "a package with no size has no Unit price", "price": 5, "packageSize": 0, "unitPrice": null },
+  { "name": "per kg ignores the package size", "price": 8.99, "packageSize": 0.35, "basis": "Kg", "unitPrice": 8.99 },
+  { "name": "per g", "price": 0.012, "packageSize": 1, "basis": "G", "unitPrice": 12 },
+  { "name": "per lb (US) is per 0.45359237 kg", "price": 3.99, "packageSize": 1, "basis": "Lb", "unitPrice": 8.7964 },
+  { "name": "per oz (US)", "price": 0.5, "packageSize": 2, "basis": "Oz", "unitPrice": 17.637 },
+  { "name": "per L ignores the package size", "price": 1.8, "packageSize": 4, "basis": "L", "unitPrice": 1.8 },
+  { "name": "per mL", "price": 0.002, "packageSize": 4, "basis": "Ml", "unitPrice": 2 },
+  { "name": "per fl oz (US)", "price": 0.1, "packageSize": 1, "basis": "FlOz", "unitPrice": 3.3814 },
+  { "name": "a per-weight tag does not need a package size", "price": 4, "packageSize": 0, "basis": "Kg", "unitPrice": 4 },
+  { "name": "a MultiBuy 2 for 5 on a 2 L package", "price": 5, "packageSize": 2, "quantity": 2, "unitPrice": 1.25 },
+  { "name": "a MultiBuy 3 for 10 rounds to four decimals", "price": 10, "packageSize": 1, "quantity": 3, "unitPrice": 3.3333 },
+  { "name": "a MultiBuy on a package with no size has no Unit price", "price": 5, "packageSize": 0, "quantity": 2, "unitPrice": null }
 ]

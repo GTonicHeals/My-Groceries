@@ -95,7 +95,7 @@ public sealed class SightingApiTests(ApiTestHostFixture fixture) : IClassFixture
         res.Headers.Location!.ToString().Should().Be($"/api/sightings/{id}");
         var s = await res.Content.ReadFromJsonAsync<JsonElement>();
         s.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo(
-            ["id", "itemId", "itemName", "storeId", "storeName", "date", "price", "isSpecial", "source", "unitPrice"]);
+            ["id", "itemId", "itemName", "storeId", "storeName", "date", "price", "basis", "isSpecial", "condition", "claimedRegularPrice", "source", "unitPrice"]);
         s.GetProperty("id").GetGuid().Should().Be(id);
         s.GetProperty("itemName").GetString().Should().Be("Natrel 2% milk 2 L");
         s.GetProperty("storeName").GetString().Should().Be("Maxi Laurier");

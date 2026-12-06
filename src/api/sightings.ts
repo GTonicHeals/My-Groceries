@@ -13,16 +13,18 @@ export function useProductSightings(productId: number) {
   });
 }
 
-/** A mutation that refreshes every Sighting list and every Verdict's cut-offs afterwards. */
+/**
+ * A mutation that refreshes every Sighting list and every Verdict's cut-offs afterwards. Only the Sighting
+ * lists are waited for: a slow or failing cut-offs refresh must not hold up the save's own feedback.
+ */
 function useSightingMutation<TVars, TResult>(run: (vars: TVars) => Promise<TResult>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: run,
-    onSuccess: () =>
-      Promise.all([
-        queryClient.invalidateQueries({ queryKey: SIGHTINGS }),
-        queryClient.invalidateQueries({ queryKey: CUT_OFFS }),
-      ]),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: CUT_OFFS });
+      return queryClient.invalidateQueries({ queryKey: SIGHTINGS });
+    },
   });
 }
 

@@ -326,6 +326,27 @@ namespace MyGroceries.Data.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Basis")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Package");
+
+                    b.Property<decimal?>("ClaimedRegularPrice")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConditionKind")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ConditionQuantity")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ConditionText")
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("TEXT");
 

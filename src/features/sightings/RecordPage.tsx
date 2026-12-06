@@ -9,11 +9,13 @@ import type { Item, Product } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import c from "../catalog/catalog.module.css";
 import { VerdictNote } from "../verdict/VerdictNote";
-import { deriveUnitPrice } from "../verdict/unitPrice";
 import { isImplausible } from "../verdict/verdict";
+import v from "../verdict/verdict.module.css";
 import { StorePicker } from "./StorePicker";
-import { formatMoney, formatUnitPrice, todayLocal } from "./format";
+import { TagFieldsForm } from "./TagFieldsForm";
+import { formatTagPrice, formatUnitPrice, todayLocal } from "./format";
 import s from "./sightings.module.css";
+import { basisFitting, conditionWording, effectivePriceOf, emptyTag, parseTag, unitPriceOf } from "./tagFields";
 
 interface Chosen {
   item: Item;
@@ -21,8 +23,8 @@ interface Chosen {
 }
 
 /**
- * Record a price at the shelf: find the Item, choose the Store, enter the package price and whether it is a
- * Special, and save. Each Sighting gets its id here; a failed save is retried under the same id, so the server
+ * Record a price at the shelf: find the Item, choose the Store, enter the tag as printed (per package or per
+ * weight, with any Condition and regular price) and save. Each Sighting gets its id here; a failed save is retried under the same id, so the server
  * never keeps two.
  */
 export function RecordPage() {
@@ -33,48 +35,51 @@ export function RecordPage() {
   const products = useProducts(search);
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [storeId, setStoreId] = useState("");
-  const [date, setDate] = useState(todayLocal);
-  const [price, setPrice] = useState("");
-  const [isSpecial, setIsSpecial] = useState(false);
+  const [tag, setTag] = useState(() => emptyTag(todayLocal()));
   const [id, setId] = useState(() => crypto.randomUUID());
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const cutOffs = useCutOffs(chosen?.product.id).data;
+  const cutOffsQuery = useCutOffs(chosen?.product.id);
+  const cutOffs = cutOffsQuery.data;
 
   const searching = search.trim().length > 0;
   const choices = searching ? (products.data ?? []).flatMap((product) => product.items.map((item) => ({ item, product }))) : [];
 
   // The Verdict is for the price being entered, against saved history only.
-  const enteredPrice = Number(price);
-  const unitPrice = chosen && price.trim() && enteredPrice > 0 ? deriveUnitPrice(enteredPrice, chosen.item.packageSize) : null;
+  const parsed = parseTag(tag);
+  const unitPrice = chosen ? unitPriceOf(tag, chosen.item.packageSize) : null;
+  const choose = (next: Chosen | null) => {
+    setChosen(next);
+    // A per-weight price only fits a Product counted in that weight or volume.
+    setTag((t) => ({ ...t, basis: basisFitting(t.basis, next?.product.measure) }));
+  };
 
   const onSave = (e: FormEvent) => {
     e.preventDefault();
     setSaved(null);
     if (!chosen) return setProblem("Find and choose an Item.");
     if (!storeId) return setProblem("Choose a Store.");
-    if (!date) return setProblem("Choose a date.");
-    if (!price.trim() || !(enteredPrice > 0)) return setProblem("Enter a price above zero.");
+    if (!parsed.ok) return setProblem(parsed.problem);
     setProblem(null);
     if (unitPrice !== null && cutOffs && isImplausible(unitPrice, cutOffs)) return setConfirming(true);
     save(chosen);
   };
 
   const save = (item: Chosen) => {
+    if (!parsed.ok) return;
     record.mutate(
-      { id, itemId: item.item.id, storeId: Number(storeId), date, price: enteredPrice, isSpecial },
+      { id, itemId: item.item.id, storeId: Number(storeId), ...parsed.input },
       {
         onSuccess: (sighting) => {
           const store = stores.data?.find((x) => x.id === sighting.storeId)?.name ?? sighting.storeName;
           const unit =
             sighting.unitPrice === null ? "" : ` (${formatUnitPrice(currency, sighting.unitPrice, item.product.measure)})`;
-          setSaved(`Saved ${sighting.itemName} at ${store}: ${formatMoney(currency, sighting.price)}${unit}`);
+          setSaved(`Saved ${sighting.itemName} at ${store}: ${formatTagPrice(currency, sighting.price, sighting.basis)}${unit}`);
           // Ready for the next price at the same Store; a new Sighting needs a new id.
           setChosen(null);
           setSearch("");
-          setPrice("");
-          setIsSpecial(false);
+          setTag((t) => ({ ...emptyTag(t.date) }));
           setId(crypto.randomUUID());
         },
       },
@@ -90,7 +95,7 @@ export function RecordPage() {
             <span>
               <strong>{chosen.item.name}</strong> <span className={c.hint}>({chosen.product.name})</span>
             </span>
-            <button type="button" className={c.secondary} onClick={() => setChosen(null)}>
+            <button type="button" className={c.secondary} onClick={() => choose(null)}>
               Change Item
             </button>
           </div>
@@ -105,7 +110,7 @@ export function RecordPage() {
               <ul className={s.results}>
                 {choices.map(({ item, product }) => (
                   <li key={item.id}>
-                    <button type="button" className={s.pick} onClick={() => setChosen({ item, product })}>
+                    <button type="button" className={s.pick} onClick={() => choose({ item, product })}>
                       {item.name}
                       <span className={c.meta}>{product.name}</span>
                     </button>
@@ -118,31 +123,24 @@ export function RecordPage() {
 
         <StorePicker value={storeId} onChange={setStoreId} />
 
-        <div className={s.fields}>
-          <label className={c.field}>
-            Date
-            <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </label>
-          <label className={c.field}>
-            Price on the tag
-            <input
-              type="number"
-              inputMode="decimal"
-              min="0"
-              step="0.01"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-              placeholder={`${currency} for the package, before tax`}
-            />
-          </label>
-          <label className={s.check}>
-            <input type="checkbox" checked={isSpecial} onChange={(e) => setIsSpecial(e.target.checked)} />
-            Special
-          </label>
-        </div>
+        <TagFieldsForm value={tag} onChange={setTag} measure={chosen?.product.measure} currency={currency} />
 
-        {chosen && unitPrice !== null && cutOffs && (
-          <VerdictNote unitPrice={unitPrice} cutOffs={cutOffs} measure={chosen.product.measure} currency={currency} />
+        {chosen && unitPrice !== null && parsed.ok && (
+          cutOffs ? (
+            <VerdictNote
+              unitPrice={unitPrice}
+              cutOffs={cutOffs}
+              measure={chosen.product.measure}
+              currency={currency}
+              conditionText={parsed.input.condition ? conditionWording(tag, currency) : undefined}
+              claimed={
+                parsed.claimed === null ? undefined : { regularPrice: parsed.claimed, effectivePrice: effectivePriceOf(parsed) }
+              }
+            />
+          ) : (
+            // Saving stays allowed, but say that there is no Verdict (and so no "Are you sure?" check) yet.
+            <p className={v.pending}>{cutOffsQuery.isError ? "Verdict unavailable" : "Checking history…"}</p>
+          )
         )}
 
         {problem && <p role="alert" className={c.error}>{problem}</p>}

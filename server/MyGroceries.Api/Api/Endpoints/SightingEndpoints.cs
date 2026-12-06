@@ -33,7 +33,7 @@ public static partial class ApiEndpoints
             Rejecting(async () =>
             {
                 var (view, created) = await sightings.RecordAsync(
-                    AccountId(principal), req.Id, new SightingInput(req.ItemId, req.StoreId, req.Date, req.Price, req.IsSpecial), ct);
+                    AccountId(principal), req.Id, req.ToInput(), ct);
                 var body = SightingResponse.From(view);
                 return created ? Results.Created($"/api/sightings/{body.Id}", body) : Results.Ok(body);
             }));
@@ -41,7 +41,7 @@ public static partial class ApiEndpoints
         group.MapPut("/{id:guid}", (Guid id, EditSightingRequest req, ClaimsPrincipal principal, SightingService sightings, CancellationToken ct) =>
             Rejecting(async () =>
                 await sightings.UpdateAsync(
-                    AccountId(principal), id, new SightingInput(req.ItemId, req.StoreId, req.Date, req.Price, req.IsSpecial), ct) is { } view
+                    AccountId(principal), id, req.ToInput(), ct) is { } view
                     ? Results.Ok(SightingResponse.From(view))
                     : Results.NotFound()));
 

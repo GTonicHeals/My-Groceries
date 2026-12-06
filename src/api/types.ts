@@ -41,10 +41,26 @@ export interface Store {
 
 export type SightingSource = "Shelf" | "Receipt";
 
+/** What a tag's price is per: the package, or a unit of weight or volume (a weighed good). */
+export type PriceBasis = "Package" | "Kg" | "G" | "Lb" | "Oz" | "L" | "Ml" | "FlOz";
+
+export type ConditionKind = "MultiBuy" | "Member";
+
 /**
- * One Item's price at one Store on one date. `price` is the package price entered; `unitPrice` is derived by
- * the server (before tax, per kg, L or each of the Product's Measure), null when it cannot be derived.
- * `date` is a calendar date, "yyyy-MM-dd".
+ * What a Special's price depends on. A MultiBuy has a `quantity` ("2 for $5": the Sighting's price is the
+ * total); `text` is the tag's wording, always filled in by the server.
+ */
+export interface Condition {
+  kind: ConditionKind;
+  quantity: number | null;
+  text: string;
+}
+
+/**
+ * One Item's price at one Store on one date. `price` is the price exactly as printed (a MultiBuy's total) and
+ * `basis` what it is per; `claimedRegularPrice` is the tag's "regular price" in the same basis. `unitPrice` is
+ * derived by the server from the effective price (before tax, per kg, L or each of the Product's Measure),
+ * null when it cannot be derived. `date` is a calendar date, "yyyy-MM-dd".
  */
 export interface Sighting {
   id: string;
@@ -54,7 +70,10 @@ export interface Sighting {
   storeName: string;
   date: string;
   price: number;
+  basis: PriceBasis;
   isSpecial: boolean;
+  condition: Condition | null;
+  claimedRegularPrice: number | null;
   source: SightingSource;
   unitPrice: number | null;
 }
@@ -65,7 +84,12 @@ export interface SightingInput {
   storeId: number;
   date: string;
   price: number;
+  basis: PriceBasis;
   isSpecial: boolean;
+  /** Only on a Special. `text` may be blank: the server words it from the values. */
+  condition: { kind: ConditionKind; quantity: number | null; text: string } | null;
+  /** Only on a Special. */
+  claimedRegularPrice: number | null;
 }
 
 export type DisplayUnits = "Metric" | "US";

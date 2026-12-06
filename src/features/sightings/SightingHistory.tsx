@@ -7,8 +7,10 @@ import type { Product, Sighting } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import c from "../catalog/catalog.module.css";
 import { StorePicker } from "./StorePicker";
-import { formatMoney, formatUnitPrice } from "./format";
+import { TagFieldsForm } from "./TagFieldsForm";
+import { formatTagPrice, formatUnitPrice } from "./format";
 import s from "./sightings.module.css";
+import { parseTag, tagFromSighting } from "./tagFields";
 
 /** A Product's Sightings, newest first, each with its Unit price; they can be edited and deleted here. */
 export function SightingHistory({ product }: { product: Product }) {
@@ -58,17 +60,21 @@ export function SightingHistory({ product }: { product: Product }) {
                       <span className={c.rowName}>
                         {sighting.itemName}
                         {sighting.isSpecial && <span className={s.special}>Special</span>}
+                        {sighting.condition && <span className={s.condition}>{sighting.condition.text}</span>}
                       </span>
                       <span className={c.meta}>
                         {sighting.storeName} · {sighting.date}
                       </span>
                       <span className={c.meta}>
-                        {formatMoney(currency, sighting.price)}
+                        {formatTagPrice(currency, sighting.price, sighting.basis)}
                         {sighting.unitPrice !== null && (
                           <>
                             {" · "}
                             <span className={s.unitPrice}>{formatUnitPrice(currency, sighting.unitPrice, product.measure)}</span>
                           </>
+                        )}
+                        {sighting.claimedRegularPrice !== null && (
+                          <>{" · "}regular {formatTagPrice(currency, sighting.claimedRegularPrice, sighting.basis)}</>
                         )}
                       </span>
                     </div>
@@ -104,22 +110,17 @@ function EditSighting({ product, sighting, onDone }: { product: Product; sightin
   const update = useUpdateSighting();
   const [itemId, setItemId] = useState(String(sighting.itemId));
   const [storeId, setStoreId] = useState(String(sighting.storeId));
-  const [date, setDate] = useState(sighting.date);
-  const [price, setPrice] = useState(String(sighting.price));
-  const [isSpecial, setIsSpecial] = useState(sighting.isSpecial);
+  const [tag, setTag] = useState(() => tagFromSighting(sighting));
   const [problem, setProblem] = useState<string | null>(null);
+  const currency = useCurrencySymbol();
 
   const onSave = (e: FormEvent) => {
     e.preventDefault();
-    const amount = Number(price);
     if (!storeId) return setProblem("Choose a Store.");
-    if (!date) return setProblem("Choose a date.");
-    if (!price.trim() || !(amount > 0)) return setProblem("Enter a price above zero.");
+    const parsed = parseTag(tag);
+    if (!parsed.ok) return setProblem(parsed.problem);
     setProblem(null);
-    update.mutate(
-      { id: sighting.id, input: { itemId: Number(itemId), storeId: Number(storeId), date, price: amount, isSpecial } },
-      { onSuccess: onDone },
-    );
+    update.mutate({ id: sighting.id, input: { itemId: Number(itemId), storeId: Number(storeId), ...parsed.input } }, { onSuccess: onDone });
   };
 
   return (
@@ -135,18 +136,7 @@ function EditSighting({ product, sighting, onDone }: { product: Product; sightin
         </select>
       </label>
       <StorePicker value={storeId} onChange={setStoreId} />
-      <label className={c.field}>
-        Date
-        <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-      </label>
-      <label className={c.field}>
-        Price on the tag
-        <input type="number" inputMode="decimal" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
-      </label>
-      <label className={s.check}>
-        <input type="checkbox" checked={isSpecial} onChange={(e) => setIsSpecial(e.target.checked)} />
-        Special
-      </label>
+      <TagFieldsForm value={tag} onChange={setTag} measure={product.measure} currency={currency} />
       {problem && <p role="alert" className={c.error}>{problem}</p>}
       {update.isError && <p role="alert" className={c.error}>{errorText(update.error)}</p>}
       <div className={c.actions}>

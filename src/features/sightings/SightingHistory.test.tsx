@@ -86,7 +86,7 @@ describe("Product price history", () => {
       {
         method: "PUT",
         path: "/sightings/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        body: { itemId: 11, storeId: 2, date: "2026-11-01", price: 3, isSpecial: true },
+        body: { itemId: 11, storeId: 2, date: "2026-11-01", price: 3, basis: "Package", isSpecial: true, condition: null, claimedRegularPrice: null },
       },
     ]);
   });

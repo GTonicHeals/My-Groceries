@@ -10,8 +10,7 @@
 }
 
 .addStore input,
-.fields input[type="number"],
-.fields input[type="date"] {
+.fields input:not([type="checkbox"]) {
   min-height: 44px;
   padding: 0 0.75rem;
   font: inherit;
@@ -92,4 +91,10 @@
 .pick:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+.condition {
+  margin-left: 0.5rem;
+  font-size: 0.85rem;
+  font-style: italic;
 }

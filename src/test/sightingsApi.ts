@@ -1,5 +1,6 @@
 import { http, HttpResponse } from "msw";
 import type { Product, Sighting, SightingInput, Store } from "../api/types";
+import { deriveUnitPrice } from "../features/verdict/unitPrice";
 
 export function storeFixture(overrides: Partial<Store> = {}): Store {
   return { id: 1, name: "Maxi Laurier", latitude: null, longitude: null, ...overrides };
@@ -9,7 +10,18 @@ type StoredSighting = SightingInput & { id: string };
 
 /** A Sighting as the fixture store keeps it: only what was entered (names and Unit price are derived on read). */
 export function sightingFixture(overrides: Partial<StoredSighting> = {}): StoredSighting {
-  return { id: "11111111-1111-4111-8111-111111111111", itemId: 1, storeId: 1, date: "2026-12-05", price: 5, isSpecial: false, ...overrides };
+  return {
+    id: "11111111-1111-4111-8111-111111111111",
+    itemId: 1,
+    storeId: 1,
+    date: "2026-12-05",
+    price: 5,
+    basis: "Package",
+    isSpecial: false,
+    condition: null,
+    claimedRegularPrice: null,
+    ...overrides,
+  };
 }
 
 /**
@@ -40,9 +52,22 @@ export function sightingsApi({
       itemName: item.name,
       storeName: stores.find((x) => x.id === s.storeId)?.name ?? "",
       source: "Shelf",
-      unitPrice: Math.round((s.price / item.packageSize) * 10000) / 10000,
+      unitPrice: deriveUnitPrice({
+        price: s.price,
+        packageSize: item.packageSize,
+        basis: s.basis,
+        quantity: s.condition?.quantity ?? undefined,
+      }),
     };
   };
+  /** As the server does: a Condition's wording is always filled in. */
+  const worded = (body: SightingInput): SightingInput => ({
+    ...body,
+    condition: body.condition && {
+      ...body.condition,
+      text: body.condition.text || (body.condition.kind === "Member" ? "Member price" : `${body.condition.quantity} for $${body.price}`),
+    },
+  });
   const record = async (request: Request, path: string) => {
     const text = await request.clone().text();
     requests.push({ method: request.method, path, body: text ? JSON.parse(text) : undefined });
@@ -74,8 +99,9 @@ export function sightingsApi({
       const existing = sightings.find((s) => s.id === body.id);
       if (existing) return HttpResponse.json(view(existing));
       if (!(body.price > 0)) return bad("Price must be more than zero.");
-      sightings.push(body);
-      return HttpResponse.json(view(body), { status: 201 });
+      const stored = { ...worded(body), id: body.id };
+      sightings.push(stored);
+      return HttpResponse.json(view(stored), { status: 201 });
     }),
     http.put("/api/sightings/:id", async ({ request, params }) => {
       await record(request, `/sightings/${params.id}`);
@@ -83,7 +109,7 @@ export function sightingsApi({
       if (!existing) return new HttpResponse(null, { status: 404 });
       const body = (await request.json()) as SightingInput;
       if (!(body.price > 0)) return bad("Price must be more than zero.");
-      Object.assign(existing, body);
+      Object.assign(existing, worded(body));
       return HttpResponse.json(view(existing));
     }),
     http.delete("/api/sightings/:id", async ({ request, params }) => {

@@ -49,6 +49,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             // The client makes the id, so it is only unique within an account: another account's id never clashes.
             e.HasKey(x => new { x.AccountId, x.Id });
             e.Property(x => x.Source).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Basis).HasConversion<string>().HasMaxLength(16).HasDefaultValue(PriceBasis.Package);
+            e.Property(x => x.ConditionKind).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.ConditionText).HasMaxLength(Sighting.ConditionTextMaxLength);
             // An Item or Store with Sightings cannot be deleted (the services refuse first).
             e.HasOne(x => x.Item).WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.NoAction);
             e.HasOne(x => x.Store).WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.NoAction);

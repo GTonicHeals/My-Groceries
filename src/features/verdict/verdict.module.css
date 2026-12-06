@@ -20,3 +20,13 @@
 .detail {
   margin: 0;
 }
+
+.condition {
+  margin: 0;
+  font-style: italic;
+}
+
+.pending {
+  margin: 0;
+  color: var(--muted, inherit);
+}
