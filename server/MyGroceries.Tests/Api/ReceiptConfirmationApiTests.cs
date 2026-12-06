@@ -305,6 +305,84 @@ public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IC
         AddsUp(proposal).Should().BeFalse();
     }
 
+    // ---- Articles vs. the printed item count ----
+
+    [Fact]
+    public async Task The_IGA_receipt_with_item_count_10_and_all_ten_lines_passes_the_count_check()
+    {
+        var proposal = await ProposedAsync(IgaReceipt() with { ItemCount = 10 });
+
+        var count = Check(proposal, "count")!.Value;
+        count.GetProperty("counted").GetDecimal().Should().Be(10m);
+        count.GetProperty("printed").GetDecimal().Should().Be(10m);
+        count.GetProperty("matches").GetBoolean().Should().BeTrue();
+        AddsUp(proposal).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_IGA_receipt_with_item_count_10_and_nine_lines_reports_10_printed_9_read()
+    {
+        var iga = IgaReceipt();
+        var proposal = await ProposedAsync(iga with { ItemCount = 10, Lines = [.. iga.Lines.Take(9)] });
+
+        var count = Check(proposal, "count")!.Value;
+        count.GetProperty("counted").GetDecimal().Should().Be(9m);
+        count.GetProperty("printed").GetDecimal().Should().Be(10m);
+        count.GetProperty("matches").GetBoolean().Should().BeFalse();
+        AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_count_catches_a_dropped_line_even_when_the_prices_balance()
+    {
+        // Nine lines at the right total (a 10th line of 0.00 dropped): prices still match the subtotal.
+        var proposal = await ProposedAsync(WithTotals(8.00m, null) with { ItemCount = 3 });
+
+        Check(proposal, "lines")!.Value.GetProperty("matches").GetBoolean().Should().BeTrue();
+        Check(proposal, "count")!.Value.GetProperty("matches").GetBoolean().Should().BeFalse();
+        AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_weighed_line_counts_as_one_article_and_a_whole_quantity_as_its_count()
+    {
+        // 1 weighed (1.234 kg) + 3 of a kind + 1 with no quantity read = 5 articles.
+        var parsed = WithLines(null,
+            new ReceiptLine("BANANES", 1.234m, 1.80m, null),
+            new ReceiptLine("YOGOURT", 3m, 6.00m, null),
+            new ReceiptLine("PAIN", null, 3.00m, null)) with { Total = null, ItemCount = 5 };
+
+        var count = Check(await ProposedAsync(parsed), "count")!.Value;
+
+        count.GetProperty("counted").GetDecimal().Should().Be(5m);
+        count.GetProperty("matches").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_receipt_that_prints_no_item_count_has_no_count_check()
+    {
+        var proposal = await ProposedAsync(IgaReceipt());
+
+        Check(proposal, "count").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_receipt_read_before_the_item_count_existed_still_proposes_and_confirms()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (_, sauce, store) = await SightingApiTests.SetUpAsync(client);
+        // Stored JSON from before this change has no itemCount.
+        var old = JsonSerializer.Deserialize<ParsedReceipt>("""
+            {"store":{"name":"IGA","address":null},"date":"2026-12-05","lines":[{"text":"SAUCE TOMATE","quantity":1,"price":5.49,"adjustment":null}],
+             "subtotal":5.49,"taxes":[],"total":5.49}
+            """, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        old.ItemCount.Should().BeNull();
+        var receipt = await ReadReceiptAsync(Host, client, old);
+
+        Check(await ProposalAsync(client, receipt), "count").Should().BeNull();
+        await ConfirmedAsync(client, receipt, store, [Line(0, sauce, 5.49m)]);
+    }
+
     [Fact]
     public async Task Lines_with_their_rebates_subtracted_are_checked_against_the_subtotal_that_way()
     {

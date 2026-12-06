@@ -89,6 +89,33 @@ public sealed class OllamaReceiptReaderTests
     }
 
     [Fact]
+    public async Task The_request_schema_asks_for_the_printed_item_count()
+    {
+        var (_, request) = await ReadAsync(Answer(FullReceiptJson));
+
+        var format = request.GetProperty("format");
+        format.GetProperty("properties").TryGetProperty("itemCount", out var itemCount).Should().BeTrue();
+        itemCount.GetProperty("description").GetString().Should().Contain("number of articles printed");
+        format.GetProperty("required").EnumerateArray().Select(e => e.GetString()).Should().Contain("itemCount");
+    }
+
+    [Fact]
+    public async Task An_answer_with_an_item_count_maps_to_the_parsed_receipt()
+    {
+        var (reading, _) = await ReadAsync(Answer(FullReceiptJson.Replace("\"total\": 6.30", "\"total\": 6.30, \"itemCount\": 2")));
+
+        reading.Receipt!.ItemCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task An_answer_without_an_item_count_leaves_it_null()
+    {
+        var (reading, _) = await ReadAsync(Answer(FullReceiptJson));
+
+        reading.Receipt!.ItemCount.Should().BeNull();
+    }
+
+    [Fact]
     public async Task An_answer_cut_off_by_the_context_length_is_reader_unavailable_and_names_the_setting()
     {
         // The half-written JSON holds receipt text that must never reach the failure reason.

@@ -60,7 +60,7 @@ export function proposalFor(
   {
     storeId,
     remembered = {},
-    addUp = { lines: null, total: null, addsUp: null },
+    addUp = { lines: null, total: null, count: null, addsUp: null },
   }: { storeId?: number | null; remembered?: Record<string, RememberedName>; addUp?: AddUpCheck } = {},
 ): ReceiptProposal {
   const parsed = receipt.parsed!;

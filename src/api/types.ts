@@ -232,6 +232,8 @@ export interface AddUpCheck {
   lines: AddUpResult | null;
   /** The subtotal plus taxes against the printed total. */
   total: AddUpResult | null;
+  /** The articles read against the printed item count. */
+  count: AddUpResult | null;
   addsUp: boolean | null;
 }
 

@@ -17,6 +17,10 @@ export function AddUpNotice({ addUp }: { addUp: AddUpCheck }) {
     warnings.push(`The lines come to ${money(addUp.lines.counted)} but the receipt's subtotal is ${money(addUp.lines.printed)}.`);
   if (addUp.total && !addUp.total.matches)
     warnings.push(`The subtotal plus taxes comes to ${money(addUp.total.counted)} but the receipt's total is ${money(addUp.total.printed)}.`);
+  if (addUp.count && !addUp.count.matches) {
+    const { printed, counted } = addUp.count;
+    warnings.push(`${printed} ${printed === 1 ? "article" : "articles"} printed, ${counted} read.`);
+  }
   return (
     <div role="alert" className={c.error}>
       {warnings.map((w) => (

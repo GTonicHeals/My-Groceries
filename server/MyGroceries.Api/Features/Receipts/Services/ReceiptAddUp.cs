@@ -13,9 +13,9 @@ public sealed record AddUpResult(decimal Counted, decimal Printed, decimal Diffe
 /// was not read). <c>AddsUp</c> is true when every check that could be made matches, false when one does not, and
 /// null (nothing to say) when none could be made.
 /// </summary>
-public sealed record AddUpCheck(AddUpResult? Lines, AddUpResult? Total)
+public sealed record AddUpCheck(AddUpResult? Lines, AddUpResult? Total, AddUpResult? Count)
 {
-    private IEnumerable<AddUpResult> Made => new[] { Lines, Total }.OfType<AddUpResult>();
+    private IEnumerable<AddUpResult> Made => new[] { Lines, Total, Count }.OfType<AddUpResult>();
 
     public bool? AddsUp => Made.Any() ? Made.All(r => r.Matches) : null;
 }
@@ -35,6 +35,7 @@ public static class ReceiptAddUp
     /// Lines vs. subtotal: what the lines come to (see <c>LinesCome</c>) against the printed subtotal, within a cent
     /// per line.
     /// Subtotal plus taxes vs. total, within a cent.
+    /// Articles read vs. the printed item count, exactly.
     /// </summary>
     public static AddUpCheck Of(ParsedReceipt receipt, AdjustmentStyle style)
     {
@@ -48,8 +49,19 @@ public static class ReceiptAddUp
         if (receipt.Subtotal is { } sub && receipt.Total is { } printedTotal)
             total = Result(sub + (receipt.Taxes ?? []).Sum(t => t.Amount), printedTotal, Cent);
 
-        return new AddUpCheck(lines, total);
+        AddUpResult? count = receipt.ItemCount is { } printedCount
+            ? Result(ArticlesRead(receipt), printedCount, 0m)
+            : null;
+
+        return new AddUpCheck(lines, total, count);
     }
+
+    /// <summary>
+    /// The articles the lines come to: a line's quantity when it is a whole count, 1 for a weighed line (a quantity
+    /// that is not whole, such as 1.234 kg) and 1 when no quantity was read.
+    /// </summary>
+    public static int ArticlesRead(ParsedReceipt receipt) =>
+        receipt.Lines.Sum(l => l.Quantity is { } q && q >= 1 && q == decimal.Truncate(q) ? (int)q : 1);
 
     /// <summary>
     /// What the lines come to. When the receipt prints its adjustments in the prices, the prices; otherwise the prices

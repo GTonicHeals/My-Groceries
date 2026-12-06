@@ -2,7 +2,8 @@ namespace MyGroceries.Features.Receipts.Domain;
 
 /// <summary>
 /// What the Receipt reader read off a receipt photo, as printed: the store header, the date, the lines, and the
-/// totals. Money is decimal, in the receipt's currency. Anything the reader could not make out is null.
+/// totals, and the number of articles the receipt prints ("Nombre d'articles 10"), null when it prints none (as on
+/// every receipt read before that was asked for). Money is decimal, in the receipt's currency. Anything the reader could not make out is null.
 /// </summary>
 public sealed record ParsedReceipt(
     ReceiptStoreHeader Store,
@@ -10,7 +11,8 @@ public sealed record ParsedReceipt(
     IReadOnlyList<ReceiptLine> Lines,
     decimal? Subtotal,
     IReadOnlyList<ReceiptTax> Taxes,
-    decimal? Total);
+    decimal? Total,
+    int? ItemCount = null);
 
 /// <summary>The store's name and address as printed at the top of the receipt.</summary>
 public sealed record ReceiptStoreHeader(string? Name, string? Address);

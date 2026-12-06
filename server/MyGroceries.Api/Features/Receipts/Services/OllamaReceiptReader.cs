@@ -25,6 +25,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
         - adjustment: a discount, coupon or member-price line printed right under an item belongs to that item:
           kind "discount" or "memberPrice", its text, and its amount (negative for money off). Never list it as a line.
         - subtotal, taxes (each tax line's name and amount) and total, as printed.
+        - itemCount: the number of articles printed on the receipt, such as "Nombre d'articles 10" or "Items 10" (null when not printed).
         Numbers are plain decimals with a dot, without currency symbols.
         """;
 
@@ -69,9 +70,13 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
                 "required": ["name", "amount"]
               }
             },
-            "total": { "type": ["number", "null"] }
+            "total": { "type": ["number", "null"] },
+            "itemCount": {
+              "type": ["integer", "null"],
+              "description": "the number of articles printed on the receipt, such as 'Nombre d'articles 10', or null"
+            }
           },
-          "required": ["store", "date", "lines", "subtotal", "taxes", "total"]
+          "required": ["store", "date", "lines", "subtotal", "taxes", "total", "itemCount"]
         }
         """).RootElement;
 
@@ -153,7 +158,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             ? d
             : null;
         return new ParsedReceipt(
-            new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total);
+            new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total, read.ItemCount);
     }
 
     private static ReceiptAdjustment? ToAdjustment(ModelAdjustment? a) =>
@@ -181,7 +186,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
     private sealed record ChatResponseMessage(string? Content);
 
     private sealed record ModelReceipt(
-        ModelStore? Store, string? Date, List<ModelLine>? Lines, decimal? Subtotal, List<ModelTax>? Taxes, decimal? Total);
+        ModelStore? Store, string? Date, List<ModelLine>? Lines, decimal? Subtotal, List<ModelTax>? Taxes, decimal? Total, int? ItemCount);
 
     private sealed record ModelStore(string? Name, string? Address);
 
