@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using MyGroceries.Features.Catalog.Domain;
+using MyGroceries.Features.Receipts.Domain;
 using MyGroceries.Features.Sightings.Domain;
 using MyGroceries.Features.Settings.Domain;
 using MyGroceries.Features.Stores.Domain;
@@ -16,6 +17,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
     public DbSet<Store> Stores => Set<Store>();
     public DbSet<Chain> Chains => Set<Chain>();
     public DbSet<Sighting> Sightings => Set<Sighting>();
+    public DbSet<Receipt> Receipts => Set<Receipt>();
+    public DbSet<ReceiptDailyCount> ReceiptDailyCounts => Set<ReceiptDailyCount>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -75,6 +78,19 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.HasIndex(x => x.ItemId);
             e.HasIndex(x => x.StoreId);
         });
+
+        builder.Entity<Receipt>(e =>
+        {
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.PhotoType).HasConversion<string>().HasMaxLength(16);
+            e.Property(x => x.Problem).HasMaxLength(500);
+            // Removing a Store only drops the proposal.
+            e.HasOne<Store>().WithMany().HasForeignKey(x => x.ProposedStoreId).OnDelete(DeleteBehavior.SetNull);
+            // The worker re-queues the Queued receipts at startup.
+            e.HasIndex(x => x.Status);
+        });
+
+        builder.Entity<ReceiptDailyCount>(e => e.HasKey(x => new { x.AccountId, x.Day }));
 
         ApplyAccountOwnership(builder);
     }

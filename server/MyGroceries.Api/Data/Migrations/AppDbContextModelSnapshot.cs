@@ -305,6 +305,66 @@ namespace MyGroceries.Data.Migrations
                     b.ToTable("Products");
                 });
 
+            modelBuilder.Entity("MyGroceries.Features.Receipts.Domain.Receipt", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("AccountId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ParsedJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PhotoType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Problem")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("ProposedStoreId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTimeOffset>("UploadedAt")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AccountId");
+
+                    b.HasIndex("ProposedStoreId");
+
+                    b.HasIndex("Status");
+
+                    b.ToTable("Receipts");
+                });
+
+            modelBuilder.Entity("MyGroceries.Features.Receipts.Domain.ReceiptDailyCount", b =>
+                {
+                    b.Property<string>("AccountId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly>("Day")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Count")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("AccountId", "Day");
+
+                    b.ToTable("ReceiptDailyCounts");
+                });
+
             modelBuilder.Entity("MyGroceries.Features.Settings.Domain.AccountSettings", b =>
                 {
                     b.Property<string>("AccountId")
@@ -569,6 +629,29 @@ namespace MyGroceries.Data.Migrations
                 });
 
             modelBuilder.Entity("MyGroceries.Features.Catalog.Domain.Product", b =>
+                {
+                    b.HasOne("MyGroceries.Data.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("MyGroceries.Features.Receipts.Domain.Receipt", b =>
+                {
+                    b.HasOne("MyGroceries.Data.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("MyGroceries.Features.Stores.Domain.Store", null)
+                        .WithMany()
+                        .HasForeignKey("ProposedStoreId")
+                        .OnDelete(DeleteBehavior.SetNull);
+                });
+
+            modelBuilder.Entity("MyGroceries.Features.Receipts.Domain.ReceiptDailyCount", b =>
                 {
                     b.HasOne("MyGroceries.Data.AppUser", null)
                         .WithMany()

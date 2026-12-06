@@ -49,6 +49,31 @@ Products, Items, Stores, Chains, cut-offs and settings, refreshed each time it o
 so scanning, picking the Store from GPS and Verdicts still work. A banner says when it shows that saved copy.
 Saving prices needs the server for now.
 
+### Read receipts with a local model
+
+`docker compose up` also starts [Ollama](https://ollama.com) with the machine's NVIDIA GPU (it needs the NVIDIA
+Container Toolkit). Its models live in the `ollama-models` volume, and it is reachable only by the app, never
+published on the host. Pull the vision model once:
+
+```sh
+docker compose exec ollama ollama pull qwen2.5vl:7b
+```
+
+Then **Receipts** on the home screen takes or chooses a photo of a receipt, shrinks it on the phone and uploads it.
+It's read in the background, one receipt at a time; the screen shows each receipt's status and what was read (store,
+date, lines, taxes, total), or asks you to retake a photo it couldn't read. Uploading needs a connection. Photos are
+kept in the `mygroceries-data` volume (`App_Data/receipts`), and receipt photos never leave the machine.
+
+With no `Ollama__Url`, receipt reading is turned off and Receipts are hidden; everything else works. Without a GPU,
+remove the `deploy` section of the `ollama` service (reading is then much slower; raise `Receipts__ReadTimeout`).
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `Ollama__Url` | none (the compose file sets `http://ollama:11434`) | Where Ollama is. **Setting it turns receipt reading on.** |
+| `Ollama__Model` | `qwen2.5vl:7b` | The vision model that reads receipts. Pull it first. |
+| `Receipts__DailyLimit` | `20` | Receipts each account may upload per day (UTC). Reading is the costliest thing a stranger could ask for on a public instance. |
+| `Receipts__ReadTimeout` | `00:03:00` | How long one read may take before the receipt is marked as not read (the user can try again). |
+
 ### Settings
 
 Set these as `environment` entries in `docker-compose.yml` (nested settings use `__`):
@@ -105,7 +130,8 @@ minute. Passkeys keep working. The command works with SMTP configured too.
 
 ### Backup
 
-Back up the `mygroceries-data` volume (`/app/App_Data` in the container). It holds the SQLite database **and**
+Back up the `mygroceries-data` volume (`/app/App_Data` in the container). It holds the SQLite database, the receipt
+photos waiting to be confirmed **and**
 the Data Protection keys (`App_Data/keys`); without the keys, everyone is signed out. The keys are stored
 unencrypted on Linux, so protect the volume's access accordingly.
 

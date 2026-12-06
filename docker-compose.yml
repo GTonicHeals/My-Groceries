@@ -23,9 +23,31 @@ services:
       # Email__Smtp__FromName: My Groceries
       # Required with SMTP: the address links in emails point at.
       # App__PublicUrl: https://groceries.example.com
+      # Receipts are read by the ollama service below. Remove this line to turn receipt reading off.
+      Ollama__Url: http://ollama:11434
+      # Ollama__Model: qwen2.5vl:7b
+      # Receipts__DailyLimit: "20"
     volumes:
       - mygroceries-data:/app/App_Data
+    depends_on:
+      - ollama
+    restart: unless-stopped
+
+  # The local vision model that reads receipt photos (ADR 0001). Only the app reaches it: no port is published.
+  # Pull the model once: docker compose exec ollama ollama pull qwen2.5vl:7b
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama-models:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
     restart: unless-stopped
 
 volumes:
   mygroceries-data:
+  ollama-models:

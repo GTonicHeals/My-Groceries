@@ -156,3 +156,43 @@ export interface CutOffs {
   dealBelow: number | null;
   plausibleRange: { low: number; high: number } | null;
 }
+
+/** Where a receipt is: waiting to be read, read, or not readable (try again or retake it). */
+export type ReceiptStatus = "Queued" | "Read" | "Failed";
+
+/** A discount or member-price line printed under a receipt line; `amount` is negative for money off. */
+export interface ReceiptAdjustment {
+  kind: "Discount" | "MemberPrice";
+  text: string | null;
+  amount: number;
+}
+
+/** One bought line, as printed (its `text` is the Receipt name). */
+export interface ReceiptLine {
+  text: string;
+  quantity: number | null;
+  price: number | null;
+  adjustment: ReceiptAdjustment | null;
+}
+
+/** What the Receipt reader read off the photo. Anything it could not make out is null. */
+export interface ParsedReceipt {
+  store: { name: string | null; address: string | null };
+  /** YYYY-MM-DD. */
+  date: string | null;
+  lines: ReceiptLine[];
+  subtotal: number | null;
+  taxes: { name: string; amount: number }[];
+  total: number | null;
+}
+
+/** An uploaded receipt photo. `problem` (Failed) is for the user; `parsed` is present once Read. */
+export interface Receipt {
+  id: number;
+  status: ReceiptStatus;
+  uploadedAt: string;
+  /** The Store picked from GPS on the phone at upload, if any. */
+  proposedStoreId: number | null;
+  problem: string | null;
+  parsed: ParsedReceipt | null;
+}

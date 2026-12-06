@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using MyGroceries.Components.Account;
 using MyGroceries.Data;
 using MyGroceries.Features.BarcodeLookup.Services;
+using MyGroceries.Features.Receipts.Services;
 
 namespace MyGroceries.Tests.Infrastructure;
 
@@ -65,6 +66,8 @@ public sealed class ApiTestHost : IDisposable
             // UseSetting (not ConfigureAppConfiguration): Program.cs reads some values eagerly while wiring
             // services, before late-added configuration sources are applied.
             b.UseSetting("ConnectionStrings:DefaultConnection", $"Data Source={dbPath}");
+            // Receipt reading is on (the fake reader answers); a test turns it off with Ollama:Url = "".
+            b.UseSetting("Ollama:Url", "http://ollama.test:11434");
             foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
                 b.UseSetting(key, value);
             b.ConfigureTestServices(services =>
@@ -73,6 +76,8 @@ public sealed class ApiTestHost : IDisposable
                 services.AddSingleton<TimeProvider>(Clock);
                 services.RemoveAll<IBarcodeLookup>();
                 services.AddSingleton<IBarcodeLookup>(Barcodes);
+                services.RemoveAll<IReceiptReader>();
+                services.AddSingleton<IReceiptReader>(Receipts);
                 services.RemoveAll<IEmailSender<AppUser>>();
                 services.AddSingleton<IEmailSender<AppUser>>(Mail);
             });
@@ -89,6 +94,9 @@ public sealed class ApiTestHost : IDisposable
 
     /// <summary>The fake barcode lookup standing in for Open Food Facts: teach it barcodes with <see cref="FakeBarcodeLookup.Know"/>.</summary>
     public FakeBarcodeLookup Barcodes { get; } = new();
+
+    /// <summary>The fake Receipt reader standing in for Ollama: script what it reads off each photo.</summary>
+    public FakeReceiptReader Receipts { get; } = new();
 
     /// <summary>
     /// Captures the account emails (confirmation, password reset) instead of sending them. Only a host started with

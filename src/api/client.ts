@@ -76,7 +76,7 @@ export async function getCsrfToken(): Promise<string> {
   return csrfToken;
 }
 
-// 400 and 409 bodies are ProblemDetails (detail ?? title) or a bare JSON string: shown verbatim.
+// 400, 409 and 429 bodies are ProblemDetails (detail ?? title) or a bare JSON string: shown verbatim.
 // Anything else is logged and replaced with a generic message. A ProblemDetails `type` is kept.
 async function errorFrom(res: Response): Promise<ApiError> {
   let payload: unknown;
@@ -87,7 +87,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
   }
   const p = payload && typeof payload === "object" ? (payload as { detail?: unknown; title?: unknown; type?: unknown }) : {};
   const type = typeof p.type === "string" ? p.type : undefined;
-  if (res.status === 400 || res.status === 409) {
+  if (res.status === 400 || res.status === 409 || res.status === 429) {
     if (typeof payload === "string" && payload) return new ApiError(res.status, payload);
     const text = p.detail || p.title;
     if (typeof text === "string" && text) return new ApiError(res.status, text, type);
@@ -102,6 +102,7 @@ async function errorFrom(res: Response): Promise<ApiError> {
  */
 export const READ_TIMEOUT_MS = 5000;
 
+/** `body` is sent as JSON, except a FormData, which is sent as a multipart form (a file upload). */
 type ApiOptions = { method?: "GET" | "POST" | "PUT" | "DELETE"; body?: unknown; timeoutMs?: number };
 
 /**
@@ -123,7 +124,10 @@ async function request<T>(path: string, opts: ApiOptions): Promise<T> {
   const method = opts.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   const init: RequestInit = { method, credentials: "same-origin", headers };
-  if (opts.body !== undefined) {
+  if (opts.body instanceof FormData) {
+    // The browser sets the multipart Content-Type, with its boundary.
+    init.body = opts.body;
+  } else if (opts.body !== undefined) {
     headers["Content-Type"] = "application/json";
     init.body = JSON.stringify(opts.body);
   }

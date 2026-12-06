@@ -7,6 +7,7 @@ using MyGroceries.ClientApp;
 using MyGroceries.Components;
 using MyGroceries.Components.Account;
 using MyGroceries.Data;
+using MyGroceries.Features.Receipts.Services;
 
 // The reset-password verb's arguments (an email) are not configuration: keep them away from the builder.
 var resetPasswordVerb = args is [HostPasswordReset.Verb, ..];
@@ -128,6 +129,23 @@ builder.Services.AddHttpClient<MyGroceries.Features.BarcodeLookup.Services.IBarc
     // Names only the app: no personal contact details go to a third party.
     c.DefaultRequestHeaders.UserAgent.ParseAdd("MyGroceries/1.0 (self-hosted)");
 });
+
+// Receipts are read in the background by a local Ollama vision model (ADR 0001). With no Ollama:Url, receipt reading
+// is turned off and the rest of the app works. The API tests replace IReceiptReader with a fake.
+var ollama = builder.Configuration.GetSection(OllamaOptions.SectionName).Get<OllamaOptions>() ?? new();
+var ollamaUri = ollama.IsConfigured ? OllamaOptions.BaseUri(ollama.Url!) : null;
+builder.Services.Configure<OllamaOptions>(builder.Configuration.GetSection(OllamaOptions.SectionName));
+builder.Services.Configure<ReceiptOptions>(builder.Configuration.GetSection(ReceiptOptions.SectionName));
+builder.Services.AddHttpClient<IReceiptReader, OllamaReceiptReader>(c =>
+{
+    if (ollamaUri is not null) c.BaseAddress = ollamaUri;
+    // The worker's read timeout (Receipts:ReadTimeout) ends a read, not the client.
+    c.Timeout = Timeout.InfiniteTimeSpan;
+});
+builder.Services.AddSingleton<ReceiptPhotoStore>();
+builder.Services.AddSingleton<ReceiptQueue>();
+builder.Services.AddScoped<ReceiptService>();
+builder.Services.AddHostedService<ReceiptReadingWorker>();
 
 // Bound at startup, so a misspelt Registration:Mode stops the app instead of failing the first sign-in page.
 builder.Services.AddOptions<RegistrationOptions>()

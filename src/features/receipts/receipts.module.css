@@ -1,0 +1,100 @@
+/* A file input inside a button-styled label: the label is what is seen and tapped. */
+.pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  overflow: hidden;
+}
+
+.pick[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.file {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.pick:focus-within {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.Queued,
+.Read,
+.Failed {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.Queued {
+  color: var(--muted);
+}
+
+.Read {
+  color: var(--primary);
+}
+
+.Failed {
+  color: var(--danger);
+}
+
+.read {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.store {
+  display: grid;
+  margin: 0;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.table th,
+.table td {
+  padding: 0.25rem 0;
+  text-align: left;
+  font-weight: normal;
+  overflow-wrap: anywhere;
+}
+
+.table th:not(:first-child),
+.table td:not(:first-child),
+.table tbody th + td {
+  text-align: right;
+  padding-left: 0.75rem;
+  white-space: nowrap;
+}
+
+.table thead th {
+  color: var(--muted);
+  font-size: 0.85rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.adjustment td {
+  color: var(--muted);
+  font-size: 0.9rem;
+  padding-left: 1rem;
+}
+
+.total th,
+.total td {
+  font-weight: 700;
+  border-top: 1px solid var(--border);
+}

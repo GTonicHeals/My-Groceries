@@ -1,0 +1,36 @@
+namespace MyGroceries.Features.Receipts.Services;
+
+/// <summary>Server settings for receipts (<c>Receipts:*</c>).</summary>
+public sealed class ReceiptOptions
+{
+    public const string SectionName = "Receipts";
+
+    /// <summary>The most receipts one account may upload per server (UTC) day. Reading is the costliest thing the app does.</summary>
+    public int DailyLimit { get; set; } = 20;
+
+    /// <summary>How long one read may take before it is abandoned and the receipt fails.</summary>
+    public TimeSpan ReadTimeout { get; set; } = TimeSpan.FromMinutes(3);
+}
+
+/// <summary>
+/// The local Ollama the receipts are read by (<c>Ollama:*</c>). With no <see cref="Url"/>, receipt reading is
+/// turned off and the rest of the app works as before.
+/// </summary>
+public sealed class OllamaOptions
+{
+    public const string SectionName = "Ollama";
+
+    /// <summary>Ollama's address, e.g. <c>http://ollama:11434</c>.</summary>
+    public string? Url { get; set; }
+
+    /// <summary>The vision model that reads the photos. It must be pulled into Ollama first.</summary>
+    public string Model { get; set; } = "qwen2.5vl:7b";
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(Url);
+
+    /// <summary>Ollama's address as a URI. Throws, naming the setting, when it is not an absolute http(s) address.</summary>
+    public static Uri BaseUri(string url) =>
+        Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https"
+            ? uri
+            : throw new InvalidOperationException("Ollama:Url must be an absolute http:// or https:// address, such as http://ollama:11434.");
+}
