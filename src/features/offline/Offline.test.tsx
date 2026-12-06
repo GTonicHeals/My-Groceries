@@ -7,10 +7,11 @@ import { itemFixture, productFixture } from "../../test/catalogApi";
 import { cutOffsFixture } from "../../test/cutOffsApi";
 import { fakeGeolocation } from "../../test/fakeGeolocation";
 import { fakeScanner } from "../../test/fakeScanner";
-import { meFixture } from "../../test/fixtures";
+import { meFixture, settingsFixture } from "../../test/fixtures";
 import { accountApi as account, HERE, networkDown, openAppOnline, savedOfflineCopy, UPC_A } from "../../test/offline";
 import { renderWithProviders } from "../../test/render";
 import { server } from "../../test/server";
+import { saveOfflineCopy, type OfflineCopy } from "./offlineCopy";
 
 // The phone opens the app online once (which saves the offline copy), then loses the network or the server.
 // Cut-offs: Best price 2, Deal below 2.7 per L; the Item is 2 L, so a tag price of 4 is 2.00 / L.
@@ -119,6 +120,20 @@ describe("Verdicts with the network down", () => {
 });
 
 describe("The offline copy", () => {
+  it("saved by an older version reads with defaults for what it lacks, never undefined", async () => {
+    account("account-a");
+    await openAppOnline("account-a");
+    const { chains: _chains, settings, ...rest } = (await savedOfflineCopy())!;
+    const { myBudgetAddress: _address, myBudgetCategory: _category, ...oldSettings } = settings;
+    await saveOfflineCopy({ ...rest, settings: oldSettings } as unknown as OfflineCopy);
+
+    const copy = (await savedOfflineCopy())!;
+
+    expect(copy.settings).toEqual(settingsFixture({ currencySymbol: "€" }));
+    expect(copy.chains).toEqual([]);
+    expect(copy.products.map((p) => p.name)).toEqual(["2% milk"]);
+  });
+
   it("is refreshed after each write", async () => {
     account("account-a");
     await openAppOnline("account-a");

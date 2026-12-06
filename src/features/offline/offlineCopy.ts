@@ -19,9 +19,32 @@ export interface OfflineCopy {
 
 const COPY_KEY = "copy";
 
-/** The saved copy, or undefined when there is none. */
-export function readOfflineCopy(): Promise<OfflineCopy | undefined> {
-  return withDb((db) => db.get("copy", COPY_KEY));
+/** A new account's settings as the server starts them: what a copy saved before a setting existed reads as. */
+const DEFAULT_SETTINGS: Settings = {
+  currencySymbol: "$",
+  displayUnits: "Metric",
+  lookbackDays: 180,
+  dealMarginPercent: 10,
+  myBudgetAddress: "",
+  myBudgetCategory: "",
+};
+
+/**
+ * The saved copy, or undefined when there is none. A copy saved by an older version of the app reads with the
+ * server's defaults for what it lacks, so nothing in it is ever undefined.
+ */
+export async function readOfflineCopy(): Promise<OfflineCopy | undefined> {
+  const copy: Partial<OfflineCopy> | undefined = await withDb((db) => db.get("copy", COPY_KEY));
+  if (!copy) return undefined;
+  return {
+    accountId: copy.accountId ?? "",
+    savedAt: copy.savedAt ?? "",
+    products: copy.products ?? [],
+    stores: copy.stores ?? [],
+    chains: copy.chains ?? [],
+    cutOffs: copy.cutOffs ?? [],
+    settings: { ...DEFAULT_SETTINGS, ...copy.settings },
+  };
 }
 
 /** Replaces the saved copy. */
