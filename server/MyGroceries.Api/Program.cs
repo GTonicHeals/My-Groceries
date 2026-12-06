@@ -1,0 +1,184 @@
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using MyGroceries.Api;
+using MyGroceries.ClientApp;
+using MyGroceries.Components;
+using MyGroceries.Components.Account;
+using MyGroceries.Data;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Behind a TLS-terminating reverse proxy (tailscale serve, Funnel, Caddy...) the app sees plain HTTP; honour
+// X-Forwarded-For/-Proto so the request scheme is https (Secure cookies, antiforgery, https redirects and links).
+// Proxies are not pinned: the app must only be reachable through the proxy, otherwise a client could spoof these.
+builder.Services.Configure<ForwardedHeadersOptions>(o =>
+{
+    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    o.KnownIPNetworks.Clear();
+    o.KnownProxies.Clear();
+});
+
+builder.Services.AddAuthentication(options =>
+    {
+        options.DefaultScheme = IdentityConstants.ApplicationScheme;
+        options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
+    })
+    .AddIdentityCookies();
+
+// Cookies are Secure-only by default outside Development. A deployment that serves plain HTTP (for example
+// the Docker image tried on localhost) sets Cookies:RequireHttps=false, otherwise the browser would drop the
+// sign-in and antiforgery cookies. The "__Host-" cookie-name prefix requires Secure, so the plain name is used
+// whenever Secure is not enforced.
+var requireHttpsCookies = builder.Configuration.GetValue<bool?>("Cookies:RequireHttps")
+    ?? !builder.Environment.IsDevelopment();
+var secureCookiePolicy = requireHttpsCookies
+    ? CookieSecurePolicy.Always
+    : CookieSecurePolicy.SameAsRequest;
+var antiforgeryCookieName = requireHttpsCookies
+    ? "__Host-MyGroceriesAntiforgery"
+    : ".AspNetCore.Antiforgery.MyGroceries";
+
+// SameSite=Lax (not Strict): following a link or launching the installed app is a cross-site top-level
+// navigation, on which a Strict cookie is withheld. Lax still withholds it on cross-site POSTs/fetches,
+// and every mutation is antiforgery-validated.
+builder.Services.ConfigureApplicationCookie(o =>
+{
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SecurePolicy = secureCookiePolicy;
+    o.Cookie.SameSite = SameSiteMode.Lax;
+    // Signed in for 30 days, renewed as the app is used, so nobody has to sign in in an aisle with no signal.
+    o.ExpireTimeSpan = TimeSpan.FromDays(30);
+    o.SlidingExpiration = true;
+    // Client-friendly: an unauthenticated/forbidden call under /api gets a status code, not a 302 to the
+    // sign-in page (which a fetch() can't act on). Other routes keep the normal redirect.
+    o.Events.OnRedirectToLogin = ctx =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api"))
+            ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        else
+            ctx.Response.Redirect(ctx.RedirectUri);
+        return Task.CompletedTask;
+    };
+    o.Events.OnRedirectToAccessDenied = ctx =>
+    {
+        if (ctx.Request.Path.StartsWithSegments("/api"))
+            ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
+        else
+            ctx.Response.Redirect(ctx.RedirectUri);
+        return Task.CompletedTask;
+    };
+});
+builder.Services.ConfigureExternalCookie(o =>
+{
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SecurePolicy = secureCookiePolicy;
+    o.Cookie.SameSite = SameSiteMode.Lax;
+});
+
+builder.Services.AddAntiforgery(o =>
+{
+    o.Cookie.Name = antiforgeryCookieName;
+    o.Cookie.HttpOnly = true;
+    o.Cookie.SecurePolicy = secureCookiePolicy;
+    o.Cookie.SameSite = SameSiteMode.Strict;
+    o.HeaderName = "X-CSRF-TOKEN";
+});
+
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+    ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
+
+// Ensure the directory backing the SQLite file exists before EF tries to open it.
+var sqliteDataSource = new Microsoft.Data.Sqlite.SqliteConnectionStringBuilder(connectionString).DataSource;
+if (!string.IsNullOrEmpty(sqliteDataSource))
+{
+    var dbDirectory = Path.GetDirectoryName(Path.Combine(builder.Environment.ContentRootPath, sqliteDataSource));
+    if (!string.IsNullOrEmpty(dbDirectory))
+        Directory.CreateDirectory(dbDirectory);
+}
+
+// Data Protection keys (sign-in cookies, antiforgery tokens) live next to the database, in App_Data/keys.
+var dataProtection = builder.Services.AddDataProtection()
+    .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "App_Data", "keys")))
+    .SetApplicationName("MyGroceries");
+// DPAPI is Windows-only; elsewhere protect App_Data/keys with filesystem permissions instead.
+if (OperatingSystem.IsWindows())
+    dataProtection.ProtectKeysWithDpapi();
+
+// Injectable clock: the fake clock of the API tests replaces it.
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<MyGroceries.Features.Settings.Services.AccountSettingsService>();
+
+builder.Services.Configure<RegistrationOptions>(builder.Configuration.GetSection(RegistrationOptions.SectionName));
+
+// API JSON: camelCase (the default for web) with enums as their names.
+builder.Services.ConfigureHttpJsonOptions(o =>
+    o.SerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false)));
+
+builder.Services.AddAuthorization();
+builder.Services.AddProblemDetails();
+
+// Factory-based registration: services create a short-lived context per operation.
+builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(connectionString));
+// Identity expects a scoped AppDbContext; resolve it from the factory so there is a single configuration.
+builder.Services.AddScoped<AppDbContext>(sp =>
+    sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
+
+builder.Services.AddIdentityCore<AppUser>(options =>
+    {
+        // Email confirmation comes with optional SMTP; until then accounts are usable straight away.
+        options.SignIn.RequireConfirmedAccount = false;
+        // Version3 includes the passkeys table, so passkeys can be turned on without a schema change.
+        options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
+
+        options.Password.RequiredLength = 10;
+        options.Password.RequireDigit = true;
+        options.Password.RequireLowercase = true;
+        options.Password.RequireUppercase = true;
+        options.Password.RequireNonAlphanumeric = true;
+        options.Password.RequiredUniqueChars = 4;
+
+        options.Lockout.AllowedForNewUsers = true;
+        options.Lockout.MaxFailedAccessAttempts = 5;
+        options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
+
+        options.User.RequireUniqueEmail = true;
+    })
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddSignInManager()
+    .AddDefaultTokenProviders();
+
+// Server-rendered account pages (static SSR; the rest of the interface is the separate client).
+builder.Services.AddRazorComponents();
+builder.Services.AddScoped<IdentityRedirectManager>();
+
+var app = builder.Build();
+
+// Apply pending migrations at startup (the SQLite directory was created above).
+using (var scope = app.Services.CreateScope())
+    scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
+
+app.UseForwardedHeaders();
+
+if (!app.Environment.IsDevelopment())
+    app.UseExceptionHandler("/Error", createScopeForErrors: true);
+
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+        ctx.Context.Response.Headers.CacheControl = ClientAppEndpoints.AssetCacheControl(ctx.Context.Request.Path),
+});
+app.UseAuthentication();
+app.UseAuthorization();
+app.UseAntiforgery();
+
+app.MapApi();
+app.MapRazorComponents<App>();
+app.MapAccountEndpoints();
+app.MapClientApp();
+
+app.Run();
+
+// Exposed so integration tests can host the app with WebApplicationFactory<Program>.
+public partial class Program;

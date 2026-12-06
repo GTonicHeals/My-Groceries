@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="MyGroceries.Api/MyGroceries.Api.csproj" />
+  <Project Path="MyGroceries.Tests/MyGroceries.Tests.csproj" />
+</Solution>

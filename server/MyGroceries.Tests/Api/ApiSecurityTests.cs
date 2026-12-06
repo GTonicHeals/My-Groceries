@@ -1,0 +1,83 @@
+using System.Net;
+using System.Net.Http.Json;
+using FluentAssertions;
+using MyGroceries.Tests.Infrastructure;
+
+namespace MyGroceries.Tests.Api;
+
+[Collection(ApiHostCollection.Name)]
+public sealed class ApiSecurityTests(ApiTestHostFixture fixture) : IClassFixture<ApiTestHostFixture>
+{
+    private ApiTestHost Host => fixture.Host;
+
+    // Every API route. Later tickets add theirs here so each is proven closed to anonymous callers.
+    public static TheoryData<string, string> ApiRoutes => new()
+    {
+        { "GET", "/api/antiforgery/token" },
+        { "GET", "/api/me" },
+        { "GET", "/api/settings" },
+        { "PUT", "/api/settings" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ApiRoutes))]
+    public async Task Anonymous_api_calls_get_401_not_a_redirect(string method, string path)
+    {
+        var res = await Host.CreateClient().SendAsync(new HttpRequestMessage(new HttpMethod(method), path)
+        {
+            Content = method == "GET" ? null : JsonContent.Create(new { }),
+        });
+
+        res.StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        res.Headers.Location.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_write_without_the_antiforgery_header_is_rejected()
+    {
+        var client = await Host.SignedInClientAsync();
+        client.DefaultRequestHeaders.Remove("X-CSRF-TOKEN"); // the antiforgery cookie stays
+
+        var res = await client.PutAsJsonAsync("/api/settings", SettingsApiTests.ValidSettings);
+
+        res.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task An_unknown_api_route_is_404_not_the_client_app()
+    {
+        var client = await Host.SignedInClientAsync();
+
+        var res = await client.GetAsync("/api/no-such-thing");
+
+        res.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Theory]
+    [InlineData("/")]
+    [InlineData("/products/12")]
+    public async Task An_anonymous_visit_to_the_app_goes_to_sign_in(string path)
+    {
+        var res = await Host.CreateClient().GetAsync(path);
+
+        res.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        AccountForms.LocationPath(res).Should().Be("/Account/Login");
+        res.Headers.Location!.ToString().Should().EndWith("?ReturnUrl=" + Uri.EscapeDataString(path));
+    }
+
+    [Fact]
+    public async Task A_signed_in_visit_to_any_app_path_gets_the_client_app()
+    {
+        await File.WriteAllTextAsync(Path.Combine(Host.WebRoot, "index.html"), "<!doctype html><title>My Groceries</title>");
+        var client = await Host.SignedInClientAsync();
+
+        foreach (var path in new[] { "/", "/products/12" })
+        {
+            var res = await client.GetAsync(path);
+
+            res.StatusCode.Should().Be(HttpStatusCode.OK);
+            res.Content.Headers.ContentType!.MediaType.Should().Be("text/html");
+            (await res.Content.ReadAsStringAsync()).Should().Contain("<title>My Groceries</title>");
+        }
+    }
+}

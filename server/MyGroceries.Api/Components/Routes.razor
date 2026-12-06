@@ -1,0 +1,8 @@
+@* Static server-rendered account pages only: no interactive render mode. The rest of the interface is the
+   separate client served at the site root. *@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+</Router>
