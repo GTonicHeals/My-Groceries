@@ -107,6 +107,20 @@ public sealed class OllamaReceiptReaderTests
         reading.Receipt!.ItemCount.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("10.5")]
+    [InlineData("-3")]
+    [InlineData("99999999999")]
+    public async Task An_item_count_that_is_not_a_whole_usable_number_is_left_null_and_the_rest_is_read(string itemCount)
+    {
+        var (reading, _) = await ReadAsync(Answer(FullReceiptJson.Replace("\"total\": 6.30", $"\"total\": 6.30, \"itemCount\": {itemCount}")));
+
+        reading.Failure.Should().BeNull();
+        reading.Receipt!.ItemCount.Should().BeNull();
+        reading.Receipt.Total.Should().Be(6.30m);
+        reading.Receipt.Lines.Should().HaveCount(2);
+    }
+
     [Fact]
     public async Task An_answer_without_an_item_count_leaves_it_null()
     {

@@ -172,8 +172,12 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             ? d
             : null;
         return new ParsedReceipt(
-            new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total, read.ItemCount);
+            new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total, WholeCount(read.ItemCount));
     }
+
+    /// <summary>The printed item count when it is a whole, non-negative, int-sized number; anything else is ignored, not fatal.</summary>
+    private static int? WholeCount(decimal? count) =>
+        count is { } c && c >= 0 && c <= int.MaxValue && c == decimal.Truncate(c) ? (int)c : null;
 
     private static ReceiptAdjustment? ToAdjustment(ModelAdjustment? a) =>
         a?.Amount is { } amount
@@ -200,7 +204,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
     private sealed record ChatResponseMessage(string? Content);
 
     private sealed record ModelReceipt(
-        ModelStore? Store, string? Date, List<ModelLine>? Lines, decimal? Subtotal, List<ModelTax>? Taxes, decimal? Total, int? ItemCount);
+        ModelStore? Store, string? Date, List<ModelLine>? Lines, decimal? Subtotal, List<ModelTax>? Taxes, decimal? Total, decimal? ItemCount);
 
     private sealed record ModelStore(string? Name, string? Address);
 
