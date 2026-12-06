@@ -45,7 +45,9 @@ export function catalogApi(initial: Product[] = [], { refuseDeleteWith }: { refu
     http.get("/api/products", ({ request }) => {
       const q = new URL(request.url).searchParams.get("q")?.trim();
       const found = q ? products.filter((p) => matches(p, q)) : products;
-      return HttpResponse.json([...found].sort((a, b) => a.name.localeCompare(b.name)));
+      // Same order as the server: by name, ignoring case, by code unit (not locale).
+      const key = (p: Product) => p.name.toLowerCase();
+      return HttpResponse.json([...found].sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : a.id - b.id)));
     }),
     http.get("/api/products/:id", ({ params }) => {
       const p = products.find((x) => x.id === Number(params.id));

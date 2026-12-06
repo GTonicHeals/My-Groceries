@@ -49,6 +49,16 @@ describe("Products screen", () => {
     expect(within(row).getByText(/Lactantia 2% milk 1 L/)).toBeInTheDocument();
   });
 
+  it("lists names alphabetically whatever their case", async () => {
+    const named = (id: number, name: string) => productFixture({ id, name, measure: "Weight" });
+    server.use(...catalogApi([named(1, "butter"), named(2, "Zucchini"), named(3, "Apples")]).handlers);
+    renderWithProviders(<App />, { route: "/products" });
+
+    const links = await screen.findAllByRole("link", { name: /butter|Zucchini|Apples/ });
+
+    expect(links.map((l) => l.textContent)).toEqual(["Apples", "butter", "Zucchini"]);
+  });
+
   it("creates a Product with a Measure, then adds Items to it in natural units", async () => {
     const api = catalogApi();
     server.use(...api.handlers);

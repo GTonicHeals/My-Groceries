@@ -241,12 +241,16 @@ public sealed class CatalogApiTests(ApiTestHostFixture fixture) : IClassFixture<
         var client = await Host.SignedInClientAsync();
         var b = (await CreateProductAsync(client, "butter", "Weight")).GetProperty("id").GetInt32();
         await CreateProductAsync(client, "Apples", "Weight");
+        await CreateProductAsync(client, "Zucchini", "Weight");
+        await CreateProductAsync(client, "apricots", "Weight");
         await CreateItemAsync(client, b, "Salted butter 454 g", null, 0.454);
 
         var list = await client.GetFromJsonAsync<JsonElement>("/api/products");
 
-        list.EnumerateArray().Select(p => p.GetProperty("name").GetString()).Should().Equal("Apples", "butter");
-        list[1].GetProperty("items")[0].GetProperty("packageSize").GetDouble().Should().Be(0.454);
+        // Case-insensitive: "butter" comes before "Zucchini", "Apples" before "apricots".
+        list.EnumerateArray().Select(p => p.GetProperty("name").GetString())
+            .Should().Equal("Apples", "apricots", "butter", "Zucchini");
+        list[2].GetProperty("items")[0].GetProperty("packageSize").GetDouble().Should().Be(0.454);
     }
 
     [Fact]

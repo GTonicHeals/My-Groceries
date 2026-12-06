@@ -29,7 +29,9 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
                 EF.Functions.Like(p.Name, pattern, "\\")
                 || p.Items.Any(i => EF.Functions.Like(i.Name, pattern, "\\") || (i.Brand != null && EF.Functions.Like(i.Brand, pattern, "\\"))));
         }
-        var found = await products.Include(p => p.Items).OrderBy(p => p.Name).ThenBy(p => p.Id).ToListAsync(ct);
+        // Sorted here, not in SQL: SQLite's default collation is case-sensitive ("butter" would follow "Zucchini").
+        var found = (await products.Include(p => p.Items).ToListAsync(ct))
+            .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Id).ToList();
         foreach (var p in found) SortItems(p);
         return found;
     }
