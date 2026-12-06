@@ -26,6 +26,7 @@ services:
       # Receipts are read by the ollama service below. Remove this line to turn receipt reading off.
       Ollama__Url: http://ollama:11434
       # Ollama__Model: qwen2.5vl:7b
+      # Ollama__ContextLength: 16384
       # Receipts__DailyLimit: "20"
     volumes:
       - mygroceries-data:/app/App_Data

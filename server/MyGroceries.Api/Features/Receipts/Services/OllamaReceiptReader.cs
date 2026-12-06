@@ -8,10 +8,10 @@ using MyGroceries.Features.Receipts.Domain;
 namespace MyGroceries.Features.Receipts.Services;
 
 /// <summary>
-/// The v1 Receipt reader: a local Ollama vision model (<c>Ollama:Url</c>, <c>Ollama:Model</c>), asked through
+/// The v1 Receipt reader: a local Ollama vision model (<c>Ollama:Url</c>, <c>Ollama:Model</c>, <c>Ollama:ContextLength</c>), asked through
 /// <c>/api/chat</c> for JSON that follows <see cref="Schema"/>, with the photo as base64. A thin typed HttpClient
-/// (registered in Program.cs, no timeout of its own: the worker's read timeout cancels it). No automated test: it is
-/// checked by hand against a real model. Never logs what is on the receipt, only statuses and error types.
+/// (registered in Program.cs, no timeout of its own: the worker's read timeout cancels it). Tested at its HTTP
+/// boundary (a stub handler standing in for Ollama); the model itself is checked by hand. Never logs what is on the receipt, only statuses and error types.
 /// </summary>
 public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions> options, ILogger<OllamaReceiptReader> logger) : IReceiptReader
 {
@@ -90,7 +90,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             ],
             Stream: false,
             Format: Schema,
-            Options: new ChatOptions(Temperature: 0));
+            Options: new ChatOptions(Temperature: 0, NumCtx: options.Value.ContextLength));
 
         ChatResponse? response;
         try
@@ -113,6 +113,13 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             return ReceiptReading.Failed(ReceiptReadFailure.ReaderUnavailable, "Ollama's answer was not JSON");
         }
 
+        // Ollama stops with "length" when the context is full: what it wrote is cut short, so it is not worth parsing.
+        if (response?.DoneReason == "length")
+        {
+            logger.LogWarning("Ollama cut a receipt read off at the context length ({ContextLength} tokens).", options.Value.ContextLength);
+            return ReceiptReading.Failed(ReceiptReadFailure.ReaderUnavailable,
+                $"Ollama's answer was cut off at its context length; raise Ollama:ContextLength (now {options.Value.ContextLength})");
+        }
         if (response?.Message?.Content is not { Length: > 0 } content)
             return ReceiptReading.Failed(ReceiptReadFailure.Unreadable, "the model answered nothing");
         ModelReceipt? read;
@@ -165,9 +172,11 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
     private sealed record ChatMessage(
         string Role, string Content, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Images);
 
-    private sealed record ChatOptions(double Temperature);
+    private sealed record ChatOptions(
+        double Temperature, [property: JsonPropertyName("num_ctx")] int NumCtx);
 
-    private sealed record ChatResponse(ChatResponseMessage? Message);
+    private sealed record ChatResponse(
+        ChatResponseMessage? Message, [property: JsonPropertyName("done_reason")] string? DoneReason);
 
     private sealed record ChatResponseMessage(string? Content);
 

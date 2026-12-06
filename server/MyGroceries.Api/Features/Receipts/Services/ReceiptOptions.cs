@@ -26,6 +26,12 @@ public sealed class OllamaOptions
     /// <summary>The vision model that reads the photos. It must be pulled into Ollama first.</summary>
     public string Model { get; set; } = "qwen2.5vl:7b";
 
+    /// <summary>
+    /// The model's context length in tokens, sent as <c>num_ctx</c> with every read. Ollama's own default (4096) is
+    /// filled by a full-size phone photo alone and cuts the answer off. Raise it for bigger photos or lines-heavy receipts.
+    /// </summary>
+    public int ContextLength { get; set; } = 16384;
+
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Url);
 
     /// <summary>Ollama's address as a URI. Throws, naming the setting, when it is not an absolute http(s) address.</summary>
