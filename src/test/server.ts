@@ -21,5 +21,7 @@ export const server = setupServer(
   http.get("/api/barcode-lookup/:code", () => new HttpResponse(null, { status: 204 })),
   // Receipt reading is off (no reader configured), unless a test turns it on (see receiptsApi).
   http.get("/api/receipts/availability", () => HttpResponse.json({ available: false })),
+  // No Trips (Home asks, to offer them when receipts are off).
+  http.get("/api/trips", () => HttpResponse.json([])),
   http.get("/api/antiforgery/token", () => HttpResponse.json({ token: "test-csrf-token" })),
 );

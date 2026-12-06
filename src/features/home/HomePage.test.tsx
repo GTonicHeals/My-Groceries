@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../../App";
 import { meFixture } from "../../test/fixtures";
+import { tripFixture } from "../../test/receiptsApi";
 import { renderWithProviders } from "../../test/render";
 import { server } from "../../test/server";
 
@@ -17,6 +18,36 @@ describe("Home screen", () => {
 
     expect(screen.getByRole("link", { name: "My Groceries" })).toHaveAttribute("href", "/");
     expect(await screen.findByText("ana@example.test")).toBeInTheDocument();
+  });
+
+  it("offers Receipts and Trips when the server reads receipts", async () => {
+    server.use(http.get("/api/receipts/availability", () => HttpResponse.json({ available: true })));
+
+    renderWithProviders(<App />);
+
+    expect(await screen.findByRole("link", { name: "Receipts" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Trips" })).toHaveAttribute("href", "/trips");
+  });
+
+  it("offers neither Receipts nor Trips when the server can't read receipts and the account has no Trips", async () => {
+    let tripsRead = false;
+    server.use(http.get("/api/trips", () => ((tripsRead = true), HttpResponse.json([]))));
+
+    renderWithProviders(<App />);
+
+    await vi.waitFor(() => expect(tripsRead).toBe(true));
+    expect(await screen.findByRole("link", { name: "Stores" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Receipts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Trips" })).not.toBeInTheDocument();
+  });
+
+  it("still offers Trips the account already has when the server no longer reads receipts", async () => {
+    server.use(http.get("/api/trips", () => HttpResponse.json([tripFixture()])));
+
+    renderWithProviders(<App />);
+
+    expect(await screen.findByRole("link", { name: "Trips" })).toHaveAttribute("href", "/trips");
+    expect(screen.queryByRole("link", { name: "Receipts" })).not.toBeInTheDocument();
   });
 
   it("signs out with the antiforgery token and goes to the sign-in page", async () => {

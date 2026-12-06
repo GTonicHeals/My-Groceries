@@ -2,12 +2,14 @@ import { Link } from "react-router";
 import { useMe } from "../../api/account";
 import { isAuthRedirect, isServerUnreachable } from "../../api/client";
 import { useReceiptAvailability } from "../../api/receipts";
+import { useTrips } from "../../api/trips";
 import { useNoOfflineCopy } from "../offline/useOfflineCopySync";
 import s from "./HomePage.module.css";
 
 /**
  * The signed-in home screen: it says who is signed in, or, when the server can't be reached and the phone has
- * no offline copy, that it needs to connect once. Receipts are offered only when the server reads them.
+ * no offline copy, that it needs to connect once. Receipts are offered only when the server reads them, and Trips
+ * with them or once the account has some.
  */
 export function HomePage() {
   const me = useMe();
@@ -15,8 +17,12 @@ export function HomePage() {
   const offline = me.isError && isServerUnreachable(me.error);
   const failed = me.isError && !offline && !isAuthRedirect(me.error);
   const noCopy = useNoOfflineCopy(offline);
-  // Only on a server that reads receipts.
-  const receipts = useReceiptAvailability().data?.available === true;
+  // Only on a server that reads receipts. A Trip comes only from a confirmed receipt, so Trips are offered with
+  // Receipts, or when reading is off but the account already has some.
+  const available = useReceiptAvailability().data?.available;
+  const receipts = available === true;
+  const earlierTrips = useTrips(available === false).data?.length ?? 0;
+  const trips = receipts || earlierTrips > 0;
 
   return (
     <section>
@@ -44,9 +50,11 @@ export function HomePage() {
           <Link to="/receipts">Receipts</Link>
         </p>
       )}
-      <p>
-        <Link to="/trips">Trips</Link>
-      </p>
+      {trips && (
+        <p>
+          <Link to="/trips">Trips</Link>
+        </p>
+      )}
       <p>
         <Link to="/stores">Stores</Link>
       </p>
