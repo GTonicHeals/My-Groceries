@@ -30,3 +30,45 @@ export interface ItemInput {
   brand: string | null;
   packageSize: number;
 }
+
+/** A grocery store the account has priced things at. Position is absent for a Store added by name. */
+export interface Store {
+  id: number;
+  name: string;
+  latitude: number | null;
+  longitude: number | null;
+}
+
+export type SightingSource = "Shelf" | "Receipt";
+
+/**
+ * One Item's price at one Store on one date. `price` is the package price entered; `unitPrice` is derived by
+ * the server (before tax, per kg, L or each of the Product's Measure), null when it cannot be derived.
+ * `date` is a calendar date, "yyyy-MM-dd".
+ */
+export interface Sighting {
+  id: string;
+  itemId: number;
+  itemName: string;
+  storeId: number;
+  storeName: string;
+  date: string;
+  price: number;
+  isSpecial: boolean;
+  source: SightingSource;
+  unitPrice: number | null;
+}
+
+/** What is entered to record or edit a Sighting. */
+export interface SightingInput {
+  itemId: number;
+  storeId: number;
+  date: string;
+  price: number;
+  isSpecial: boolean;
+}
+
+/** The account's settings (only the part the client uses so far). */
+export interface Settings {
+  currencySymbol: string;
+}

@@ -23,7 +23,9 @@ function useCatalogMutation<TVars, TResult>(run: (vars: TVars) => Promise<TResul
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: run,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: PRODUCTS }),
+    onSuccess: () =>
+      // A Sighting's Unit price follows its Item's size, so the price histories are stale too.
+      Promise.all([queryClient.invalidateQueries({ queryKey: PRODUCTS }), queryClient.invalidateQueries({ queryKey: ["sightings"] })]),
   });
 }
 

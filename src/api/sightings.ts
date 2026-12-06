@@ -1,0 +1,37 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "./client";
+import type { Sighting, SightingInput } from "./types";
+
+const SIGHTINGS = ["sightings"] as const;
+
+/** A Product's Sightings, newest first, each with its Unit price. */
+export function useProductSightings(productId: number) {
+  return useQuery({
+    queryKey: [...SIGHTINGS, productId],
+    queryFn: () => api<Sighting[]>(`/products/${productId}/sightings`),
+  });
+}
+
+/** A mutation that refreshes every Sighting list afterwards. */
+function useSightingMutation<TVars, TResult>(run: (vars: TVars) => Promise<TResult>) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: SIGHTINGS }),
+  });
+}
+
+/**
+ * Saves a new Sighting under the client-generated `id`. Sending the same id again (a retry) returns the
+ * Sighting already saved instead of creating another.
+ */
+export const useRecordSighting = () =>
+  useSightingMutation((v: { id: string } & SightingInput) => api<Sighting>("/sightings", { method: "POST", body: v }));
+
+export const useUpdateSighting = () =>
+  useSightingMutation((v: { id: string; input: SightingInput }) =>
+    api<Sighting>(`/sightings/${v.id}`, { method: "PUT", body: v.input }),
+  );
+
+export const useDeleteSighting = () =>
+  useSightingMutation((id: string) => api<void>(`/sightings/${id}`, { method: "DELETE" }));

@@ -11,6 +11,7 @@ import {
 import { ApiError, errorText, isAuthRedirect } from "../../api/client";
 import type { Item, Product } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
+import { SightingHistory } from "../sightings/SightingHistory";
 import { ItemForm } from "./ItemForm";
 import s from "./catalog.module.css";
 import { baseUnit, formatSize } from "./units";
@@ -143,6 +144,8 @@ function ProductDetail({ product }: { product: Product }) {
         <h3 className={s.cardTitle}>Add an Item</h3>
         <ItemForm measure={product.measure} onSave={(input) => addItem.mutateAsync(input)} />
       </div>
+
+      <SightingHistory product={product} />
 
       <div className={s.actions}>
         <button type="button" className={s.danger} onClick={() => setConfirming({ kind: "product" })}>

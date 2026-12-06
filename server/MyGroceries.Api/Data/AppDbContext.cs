@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using MyGroceries.Features.Catalog.Domain;
+using MyGroceries.Features.Sightings.Domain;
 using MyGroceries.Features.Settings.Domain;
+using MyGroceries.Features.Stores.Domain;
 
 namespace MyGroceries.Data;
 
@@ -11,6 +13,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
 
     public DbSet<Product> Products => Set<Product>();
     public DbSet<Item> Items => Set<Item>();
+    public DbSet<Store> Stores => Set<Store>();
+    public DbSet<Sighting> Sightings => Set<Sighting>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
@@ -36,6 +40,20 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : IdentityDbCo
             e.Property(x => x.Brand).HasMaxLength(Item.BrandMaxLength);
             // An Item goes with its Product.
             e.HasOne(x => x.Product).WithMany(p => p.Items).HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        builder.Entity<Store>(e => e.Property(x => x.Name).HasMaxLength(Store.NameMaxLength));
+
+        builder.Entity<Sighting>(e =>
+        {
+            // The client makes the id, so it is only unique within an account: another account's id never clashes.
+            e.HasKey(x => new { x.AccountId, x.Id });
+            e.Property(x => x.Source).HasConversion<string>().HasMaxLength(16);
+            // An Item or Store with Sightings cannot be deleted (the services refuse first).
+            e.HasOne(x => x.Item).WithMany().HasForeignKey(x => x.ItemId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne(x => x.Store).WithMany().HasForeignKey(x => x.StoreId).OnDelete(DeleteBehavior.NoAction);
+            e.HasIndex(x => x.ItemId);
+            e.HasIndex(x => x.StoreId);
         });
 
         ApplyAccountOwnership(builder);

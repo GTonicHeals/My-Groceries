@@ -2,6 +2,7 @@ import { Link, Route, Routes } from "react-router";
 import { ProductPage } from "./features/catalog/ProductPage";
 import { ProductsPage } from "./features/catalog/ProductsPage";
 import { HomePage } from "./features/home/HomePage";
+import { RecordPage } from "./features/sightings/RecordPage";
 import { AppShell } from "./shell/AppShell";
 
 /** Every screen's route. Feature screens live in src/features/<area>. */
@@ -10,6 +11,7 @@ export default function App() {
     <AppShell>
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/record" element={<RecordPage />} />
         <Route path="/products" element={<ProductsPage />} />
         <Route path="/products/:id" element={<ProductPage />} />
         <Route

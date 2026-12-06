@@ -130,13 +130,15 @@ public sealed class CatalogService(IDbContextFactory<AppDbContext> dbFactory)
 
     /// <summary>
     /// The one place that decides whether Items can be deleted (directly or with their Product): a delete is
-    /// refused while any of them has Sightings. Sightings do not exist yet, so nothing is refused; the Sighting
-    /// ticket makes this throw <see cref="CatalogConflictException"/> (the API answers 409 and the client shows
-    /// the message).
+    /// refused while any of them has Sightings. The API answers 409 and the client shows the message.
     /// </summary>
-    private static Task RefuseIfSightingsAsync(
-        AppDbContext db, string accountId, IReadOnlyCollection<int> itemIds, string what, CancellationToken ct) =>
-        Task.CompletedTask;
+    private static async Task RefuseIfSightingsAsync(
+        AppDbContext db, string accountId, IReadOnlyCollection<int> itemIds, string what, CancellationToken ct)
+    {
+        if (await db.Sightings.OwnedBy(accountId).AnyAsync(s => itemIds.Contains(s.ItemId), ct))
+            throw new CatalogConflictException(
+                $"This {what} has Sightings, so it cannot be deleted. Delete its Sightings first.");
+    }
 
     private static void Apply(Item item, string? name, string? brand, double packageSize)
     {

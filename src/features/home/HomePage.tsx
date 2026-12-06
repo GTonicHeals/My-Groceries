@@ -18,6 +18,9 @@ export function HomePage() {
         </p>
       )}
       <p>
+        <Link to="/record">Record a price</Link>
+      </p>
+      <p>
         <Link to="/products">Products</Link>
       </p>
     </section>
