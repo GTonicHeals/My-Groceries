@@ -1,11 +1,16 @@
 import { useState, type FormEvent } from "react";
 import { useProducts } from "../../api/catalog";
 import { errorText } from "../../api/client";
+import { useCutOffs } from "../../api/cutOffs";
 import { useCurrencySymbol } from "../../api/settings";
 import { useRecordSighting } from "../../api/sightings";
 import { useStores } from "../../api/stores";
 import type { Item, Product } from "../../api/types";
+import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import c from "../catalog/catalog.module.css";
+import { VerdictNote } from "../verdict/VerdictNote";
+import { deriveUnitPrice } from "../verdict/unitPrice";
+import { isImplausible } from "../verdict/verdict";
 import { StorePicker } from "./StorePicker";
 import { formatMoney, formatUnitPrice, todayLocal } from "./format";
 import s from "./sightings.module.css";
@@ -34,26 +39,36 @@ export function RecordPage() {
   const [id, setId] = useState(() => crypto.randomUUID());
   const [problem, setProblem] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const cutOffs = useCutOffs(chosen?.product.id).data;
 
   const searching = search.trim().length > 0;
   const choices = searching ? (products.data ?? []).flatMap((product) => product.items.map((item) => ({ item, product }))) : [];
 
+  // The Verdict is for the price being entered, against saved history only.
+  const enteredPrice = Number(price);
+  const unitPrice = chosen && price.trim() && enteredPrice > 0 ? deriveUnitPrice(enteredPrice, chosen.item.packageSize) : null;
+
   const onSave = (e: FormEvent) => {
     e.preventDefault();
     setSaved(null);
-    const amount = Number(price);
     if (!chosen) return setProblem("Find and choose an Item.");
     if (!storeId) return setProblem("Choose a Store.");
     if (!date) return setProblem("Choose a date.");
-    if (!price.trim() || !(amount > 0)) return setProblem("Enter a price above zero.");
+    if (!price.trim() || !(enteredPrice > 0)) return setProblem("Enter a price above zero.");
     setProblem(null);
+    if (unitPrice !== null && cutOffs && isImplausible(unitPrice, cutOffs)) return setConfirming(true);
+    save(chosen);
+  };
+
+  const save = (item: Chosen) => {
     record.mutate(
-      { id, itemId: chosen.item.id, storeId: Number(storeId), date, price: amount, isSpecial },
+      { id, itemId: item.item.id, storeId: Number(storeId), date, price: enteredPrice, isSpecial },
       {
         onSuccess: (sighting) => {
           const store = stores.data?.find((x) => x.id === sighting.storeId)?.name ?? sighting.storeName;
           const unit =
-            sighting.unitPrice === null ? "" : ` (${formatUnitPrice(currency, sighting.unitPrice, chosen.product.measure)})`;
+            sighting.unitPrice === null ? "" : ` (${formatUnitPrice(currency, sighting.unitPrice, item.product.measure)})`;
           setSaved(`Saved ${sighting.itemName} at ${store}: ${formatMoney(currency, sighting.price)}${unit}`);
           // Ready for the next price at the same Store; a new Sighting needs a new id.
           setChosen(null);
@@ -126,6 +141,10 @@ export function RecordPage() {
           </label>
         </div>
 
+        {chosen && unitPrice !== null && cutOffs && (
+          <VerdictNote unitPrice={unitPrice} cutOffs={cutOffs} measure={chosen.product.measure} currency={currency} />
+        )}
+
         {problem && <p role="alert" className={c.error}>{problem}</p>}
         {record.isError && <p role="alert" className={c.error}>{errorText(record.error)}</p>}
         {saved && <p role="status" className={s.saved}>{saved}</p>}
@@ -135,6 +154,22 @@ export function RecordPage() {
           </button>
         </div>
       </form>
+      <ConfirmDialog
+        open={confirming}
+        title="Are you sure?"
+        message={
+          unitPrice !== null && chosen
+            ? `${formatUnitPrice(currency, unitPrice, chosen.product.measure)} is far from the usual price for ${chosen.product.name}. Check the tag before saving.`
+            : ""
+        }
+        confirmLabel="Save anyway"
+        busy={record.isPending}
+        onConfirm={() => {
+          setConfirming(false);
+          if (chosen) save(chosen);
+        }}
+        onCancel={() => setConfirming(false)}
+      />
     </section>
   );
 }

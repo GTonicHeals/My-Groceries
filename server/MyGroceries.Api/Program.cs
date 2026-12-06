@@ -112,6 +112,7 @@ builder.Services.AddScoped<MyGroceries.Features.Settings.Services.AccountSetting
 builder.Services.AddScoped<MyGroceries.Features.Catalog.Services.CatalogService>();
 builder.Services.AddScoped<MyGroceries.Features.Stores.Services.StoreService>();
 builder.Services.AddScoped<MyGroceries.Features.Sightings.Services.SightingService>();
+builder.Services.AddScoped<MyGroceries.Features.Verdict.Services.VerdictService>();
 
 // Bound at startup, so a misspelt Registration:Mode stops the app instead of failing the first sign-in page.
 builder.Services.AddOptions<RegistrationOptions>()

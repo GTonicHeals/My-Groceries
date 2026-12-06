@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "./client";
+import { CUT_OFFS } from "./cutOffs";
 import type { Sighting, SightingInput } from "./types";
 
 const SIGHTINGS = ["sightings"] as const;
@@ -12,12 +13,16 @@ export function useProductSightings(productId: number) {
   });
 }
 
-/** A mutation that refreshes every Sighting list afterwards. */
+/** A mutation that refreshes every Sighting list and every Verdict's cut-offs afterwards. */
 function useSightingMutation<TVars, TResult>(run: (vars: TVars) => Promise<TResult>) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: run,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: SIGHTINGS }),
+    onSuccess: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: SIGHTINGS }),
+        queryClient.invalidateQueries({ queryKey: CUT_OFFS }),
+      ]),
   });
 }
 

@@ -1,6 +1,7 @@
 import { http, HttpResponse } from "msw";
 import { setupServer } from "msw/node";
-import { meFixture } from "./fixtures";
+import { noHistoryFixture } from "./cutOffsApi";
+import { meFixture, settingsFixture } from "./fixtures";
 
 /**
  * The mocked API. Defaults cover what every signed-in screen asks for; a test adds or overrides handlers
@@ -8,7 +9,8 @@ import { meFixture } from "./fixtures";
  */
 export const server = setupServer(
   http.get("/api/me", () => HttpResponse.json(meFixture())),
-  http.get("/api/settings", () => HttpResponse.json({ currencySymbol: "$" })),
+  http.get("/api/settings", () => HttpResponse.json(settingsFixture())),
+  http.get("/api/products/:id/cut-offs", ({ params }) => HttpResponse.json(noHistoryFixture(Number(params.id)))),
   http.get("/api/stores", () => HttpResponse.json([])),
   http.get("/api/products/:id/sightings", () => HttpResponse.json([])),
   http.get("/api/antiforgery/token", () => HttpResponse.json({ token: "test-csrf-token" })),

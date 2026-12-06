@@ -32,6 +32,8 @@ public sealed class ApiSecurityTests(ApiTestHostFixture fixture) : IClassFixture
         { "GET", "/api/stores" },
         { "POST", "/api/stores" },
         { "GET", "/api/products/1/sightings" },
+        { "GET", "/api/products/1/cut-offs" },
+        { "GET", "/api/cut-offs" },
         { "POST", "/api/sightings" },
         { "PUT", "/api/sightings/00000000-0000-0000-0000-000000000001" },
         { "DELETE", "/api/sightings/00000000-0000-0000-0000-000000000001" },

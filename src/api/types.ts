@@ -68,7 +68,30 @@ export interface SightingInput {
   isSpecial: boolean;
 }
 
-/** The account's settings (only the part the client uses so far). */
+export type DisplayUnits = "Metric" | "US";
+
+/** The account's settings. */
 export interface Settings {
   currencySymbol: string;
+  displayUnits: DisplayUnits;
+  /** How far back Sightings count towards a Verdict, in days. */
+  lookbackDays: number;
+  /** How far below the Typical price a Unit price must be to be a Deal, in percent. */
+  dealMarginPercent: number;
+}
+
+/**
+ * What the server works out for a Product so the phone can give a Verdict by comparing: all Unit prices, per
+ * kg, L or each, before tax. Values are null while no Sighting is in the window. Status is
+ * `NotEnoughHistory` below three Sightings with a Unit price.
+ */
+export interface CutOffs {
+  productId: number;
+  status: "Ready" | "NotEnoughHistory";
+  sightingCount: number;
+  bestPriceAtOrBelow: number | null;
+  bestPriceSeenAt: { storeName: string; date: string } | null;
+  typicalPrice: number | null;
+  dealBelow: number | null;
+  plausibleRange: { low: number; high: number } | null;
 }

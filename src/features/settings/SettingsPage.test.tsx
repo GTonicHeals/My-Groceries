@@ -1,0 +1,68 @@
+import { screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it, vi } from "vitest";
+import App from "../../App";
+import type { Settings } from "../../api/types";
+import { renderWithProviders } from "../../test/render";
+import { server } from "../../test/server";
+
+function fakeSettings(initial: Partial<Settings> = {}) {
+  let current: Settings = { currencySymbol: "€", displayUnits: "US", lookbackDays: 180, dealMarginPercent: 10, ...initial };
+  const puts: unknown[] = [];
+  server.use(
+    http.get("/api/settings", () => HttpResponse.json(current)),
+    http.put("/api/settings", async ({ request }) => {
+      const body = (await request.json()) as Settings;
+      puts.push(body);
+      if (body.lookbackDays < 1) {
+        return HttpResponse.json({ title: "Bad Request", status: 400, detail: "Lookback window is 1 to 3650 days." }, { status: 400 });
+      }
+      current = body;
+      return HttpResponse.json(current);
+    }),
+  );
+  return puts;
+}
+
+describe("Settings", () => {
+  it("is reachable from home and shows the lookback window and Deal margin", async () => {
+    fakeSettings({ lookbackDays: 120, dealMarginPercent: 15 });
+    renderWithProviders(<App />);
+
+    await userEvent.click(await screen.findByRole("link", { name: "Settings" }));
+
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Lookback window (days)")).toHaveValue(120);
+    expect(screen.getByLabelText("Deal margin (%)")).toHaveValue(15);
+  });
+
+  it("saves the new values and keeps the settings it does not show", async () => {
+    const puts = fakeSettings();
+    renderWithProviders(<App />, { route: "/settings" });
+    const days = await screen.findByLabelText("Lookback window (days)");
+    await vi.waitFor(() => expect(days).toHaveValue(180));
+
+    await userEvent.clear(days);
+    await userEvent.type(days, "90");
+    await userEvent.clear(screen.getByLabelText("Deal margin (%)"));
+    await userEvent.type(screen.getByLabelText("Deal margin (%)"), "20");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
+    expect(puts).toEqual([{ currencySymbol: "€", displayUnits: "US", lookbackDays: 90, dealMarginPercent: 20 }]);
+  });
+
+  it("shows the server's reason when the values are refused", async () => {
+    fakeSettings();
+    renderWithProviders(<App />, { route: "/settings" });
+    const days = await screen.findByLabelText("Lookback window (days)");
+    await vi.waitFor(() => expect(days).toHaveValue(180));
+
+    await userEvent.clear(days);
+    await userEvent.type(days, "0");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lookback window is 1 to 3650 days.");
+  });
+});

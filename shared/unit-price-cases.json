@@ -1,0 +1,8 @@
+[
+  { "name": "a 2 L package at 5.00", "price": 5, "packageSize": 2, "unitPrice": 2.5 },
+  { "name": "a 500 g package at 3.49", "price": 3.49, "packageSize": 0.5, "unitPrice": 6.98 },
+  { "name": "a single each", "price": 1.25, "packageSize": 1, "unitPrice": 1.25 },
+  { "name": "rounds to four decimals", "price": 1, "packageSize": 3, "unitPrice": 0.3333 },
+  { "name": "rounds the half up", "price": 0.00005, "packageSize": 1, "unitPrice": 0.0001 },
+  { "name": "a package with no size has no Unit price", "price": 5, "packageSize": 0, "unitPrice": null }
+]
