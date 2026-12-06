@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useProduct, useProducts } from "../../api/catalog";
 import { errorText } from "../../api/client";
 import { useCutOffs } from "../../api/cutOffs";
-import { useCurrencySymbol } from "../../api/settings";
+import { usePriceDisplay } from "../pricing/usePriceDisplay";
 import { useRecordSighting } from "../../api/sightings";
 import { useStores } from "../../api/stores";
 import type { Item, Product } from "../../api/types";
@@ -15,7 +15,7 @@ import { isImplausible } from "../verdict/verdict";
 import v from "../verdict/verdict.module.css";
 import { StorePicker } from "./StorePicker";
 import { TagFieldsForm } from "./TagFieldsForm";
-import { formatTagPrice, formatUnitPrice, todayLocal } from "./format";
+import { todayLocal } from "./format";
 import s from "./sightings.module.css";
 import { basisFitting, conditionWording, effectivePriceOf, emptyTag, parseTag, unitPriceOf } from "./tagFields";
 
@@ -30,7 +30,7 @@ interface Chosen {
  * never keeps two.
  */
 export function RecordPage() {
-  const currency = useCurrencySymbol();
+  const price = usePriceDisplay();
   const stores = useStores();
   const record = useRecordSighting();
   const [search, setSearch] = useState("");
@@ -93,8 +93,8 @@ export function RecordPage() {
         onSuccess: (sighting) => {
           const store = stores.data?.find((x) => x.id === sighting.storeId)?.name ?? sighting.storeName;
           const unit =
-            sighting.unitPrice === null ? "" : ` (${formatUnitPrice(currency, sighting.unitPrice, item.product.measure)})`;
-          setSaved(`Saved ${sighting.itemName} at ${store}: ${formatTagPrice(currency, sighting.price, sighting.basis)}${unit}`);
+            sighting.unitPrice === null ? "" : ` (${price.unitPrice(sighting.unitPrice, item.product.measure)})`;
+          setSaved(`Saved ${sighting.itemName} at ${store}: ${price.tagPrice(sighting.price, sighting.basis)}${unit}`);
           // Ready for the next price at the same Store; a new Sighting needs a new id.
           setChosen(null);
           setSearch("");
@@ -150,7 +150,7 @@ export function RecordPage() {
           onChange={setTag}
           measure={chosen?.product.measure}
           soldAs={chosen?.item.soldAs}
-          currency={currency}
+          currency={price.currencySymbol}
         />
 
         {chosen && missingConversion && (
@@ -166,8 +166,7 @@ export function RecordPage() {
               unitPrice={unitPrice}
               cutOffs={cutOffs}
               measure={chosen.product.measure}
-              currency={currency}
-              conditionText={parsed.input.condition ? conditionWording(tag, currency) : undefined}
+              conditionText={parsed.input.condition ? conditionWording(tag, price.money) : undefined}
               claimed={
                 parsed.claimed === null ? undefined : { regularPrice: parsed.claimed, effectivePrice: effectivePriceOf(parsed) }
               }
@@ -192,7 +191,7 @@ export function RecordPage() {
         title="Are you sure?"
         message={
           unitPrice !== null && chosen
-            ? `${formatUnitPrice(currency, unitPrice, chosen.product.measure)} is far from the usual price for ${chosen.product.name}. Check the tag before saving.`
+            ? `${price.unitPrice(unitPrice, chosen.product.measure)} is far from the usual price for ${chosen.product.name}. Check the tag before saving.`
             : ""
         }
         confirmLabel="Save anyway"

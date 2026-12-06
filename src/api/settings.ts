@@ -9,11 +9,6 @@ export function useSettings() {
   return useQuery({ queryKey: SETTINGS, queryFn: () => api<Settings>("/settings") });
 }
 
-/** The currency symbol to show before prices ("$" until the settings have loaded). */
-export function useCurrencySymbol(): string {
-  return useSettings().data?.currencySymbol ?? "$";
-}
-
 /** Saves the settings. The lookback window and Deal margin change every Verdict, so cut-offs are refetched. */
 export function useSaveSettings() {
   const queryClient = useQueryClient();

@@ -85,6 +85,34 @@ public sealed class SettingsApiTests(ApiTestHostFixture fixture) : IClassFixture
     }
 
     [Fact]
+    public async Task The_currency_symbol_is_trimmed_and_may_be_one_to_five_characters()
+    {
+        var client = await Host.SignedInClientAsync();
+
+        foreach (var (sent, kept) in new[] { ("  kr  ", "kr"), ("£", "£"), ("Fr.CH", "Fr.CH") })
+        {
+            var put = await client.PutAsJsonAsync("/api/settings", new
+            {
+                currencySymbol = sent, displayUnits = "Metric", lookbackDays = 180, dealMarginPercent = 10,
+            });
+            put.StatusCode.Should().Be(HttpStatusCode.OK);
+            (await client.GetFromJsonAsync<JsonElement>("/api/settings")).GetProperty("currencySymbol").GetString().Should().Be(kept);
+        }
+    }
+
+    [Fact]
+    public async Task Settings_belong_to_the_account_that_saved_them()
+    {
+        var (alice, bob) = await Host.TwoAccountsAsync();
+
+        await alice.PutAsJsonAsync("/api/settings", ValidSettings);
+
+        var s = await bob.GetFromJsonAsync<JsonElement>("/api/settings");
+        s.GetProperty("currencySymbol").GetString().Should().Be("$");
+        s.GetProperty("displayUnits").GetString().Should().Be("Metric");
+    }
+
+    [Fact]
     public async Task Unknown_display_units_are_refused()
     {
         var client = await Host.SignedInClientAsync();

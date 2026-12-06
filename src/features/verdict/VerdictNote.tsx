@@ -1,5 +1,5 @@
 import type { CutOffs, Measure } from "../../api/types";
-import { formatUnitPrice } from "../sightings/format";
+import { usePriceDisplay } from "../pricing/usePriceDisplay";
 import { historySaysPercent, storeSaysPercent } from "./claimedPrice";
 import s from "./verdict.module.css";
 import { VERDICT_LABEL, verdictFor } from "./verdict";
@@ -9,7 +9,6 @@ interface VerdictNoteProps {
   unitPrice: number;
   cutOffs: CutOffs;
   measure: Measure;
-  currency: string;
   /** The Condition's wording, when the tag has one: shown as a reminder. */
   conditionText?: string;
   /** The tag's claimed regular price and the effective price to compare it with, in the same basis. */
@@ -17,14 +16,15 @@ interface VerdictNoteProps {
 }
 
 /** The Verdict for the price being entered, with its Unit price, its Condition and where and when it was seen cheapest. */
-export function VerdictNote({ unitPrice, cutOffs, measure, currency, conditionText, claimed }: VerdictNoteProps) {
+export function VerdictNote({ unitPrice, cutOffs, measure, conditionText, claimed }: VerdictNoteProps) {
+  const price = usePriceDisplay();
   const verdict = verdictFor(unitPrice, cutOffs);
   const seen = cutOffs.bestPriceSeenAt;
   const history = claimed ? historySaysPercent(cutOffs.typicalPrice, unitPrice) : null;
   return (
     <section aria-label="Verdict" className={`${s.verdict} ${s[verdict]}`}>
       <p className={s.label}>{VERDICT_LABEL[verdict]}</p>
-      <p className={s.detail}>Unit price {formatUnitPrice(currency, unitPrice, measure)}</p>
+      <p className={s.detail}>Unit price {price.unitPrice(unitPrice, measure)}</p>
       {conditionText && <p className={s.condition}>Condition: {conditionText}</p>}
       {claimed && (
         <p className={s.detail}>
@@ -34,7 +34,7 @@ export function VerdictNote({ unitPrice, cutOffs, measure, currency, conditionTe
       )}
       {seen && cutOffs.bestPriceAtOrBelow !== null && (
         <p className={s.detail}>
-          Cheapest seen: {formatUnitPrice(currency, cutOffs.bestPriceAtOrBelow, measure)} at {seen.storeName} on {seen.date}
+          Cheapest seen: {price.unitPrice(cutOffs.bestPriceAtOrBelow, measure)} at {seen.storeName} on {seen.date}
         </p>
       )}
     </section>

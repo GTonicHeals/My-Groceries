@@ -88,10 +88,10 @@ export function unitPriceOf(f: TagFields, item: Item, productMeasure: Measure): 
 }
 
 /** The Condition's wording as the server will keep it: what was typed, else the default for its values. */
-export function conditionWording(f: TagFields, currency: string): string {
+export function conditionWording(f: TagFields, money: (value: number) => string): string {
   if (f.conditionText.trim()) return f.conditionText.trim();
   if (f.condition === "Member") return "Member price";
-  return `${f.quantity} for ${currency}${Number(Number(f.price).toFixed(2))}`;
+  return `${f.quantity} for ${money(Number(f.price))}`;
 }
 
 /** The effective price of the tag as typed (a MultiBuy's total per package), for comparing with a claimed regular price. */

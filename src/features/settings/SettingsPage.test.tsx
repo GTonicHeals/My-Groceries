@@ -37,7 +37,30 @@ describe("Settings", () => {
     expect(screen.getByLabelText("Deal margin (%)")).toHaveValue(15);
   });
 
-  it("saves the new values and keeps the settings it does not show", async () => {
+  it("shows the currency symbol and display units", async () => {
+    fakeSettings({ currencySymbol: "£", displayUnits: "Metric" });
+    renderWithProviders(<App />, { route: "/settings" });
+
+    expect(await screen.findByLabelText("Currency symbol")).toHaveValue("£");
+    expect(screen.getByLabelText("Display units")).toHaveValue("Metric");
+  });
+
+  it("saves a new currency symbol and display units", async () => {
+    const puts = fakeSettings({ currencySymbol: "$", displayUnits: "Metric" });
+    renderWithProviders(<App />, { route: "/settings" });
+    const symbol = await screen.findByLabelText("Currency symbol");
+    await vi.waitFor(() => expect(symbol).toHaveValue("$"));
+
+    await userEvent.clear(symbol);
+    await userEvent.type(symbol, "CHF");
+    await userEvent.selectOptions(screen.getByLabelText("Display units"), "US");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
+    expect(puts).toEqual([{ currencySymbol: "CHF", displayUnits: "US", lookbackDays: 180, dealMarginPercent: 10 }]);
+  });
+
+  it("saves the new values", async () => {
     const puts = fakeSettings();
     renderWithProviders(<App />, { route: "/settings" });
     const days = await screen.findByLabelText("Lookback window (days)");

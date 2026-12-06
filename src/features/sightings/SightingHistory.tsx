@@ -1,21 +1,20 @@
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { errorText, isAuthRedirect } from "../../api/client";
-import { useCurrencySymbol } from "../../api/settings";
+import { usePriceDisplay } from "../pricing/usePriceDisplay";
 import { useDeleteSighting, useProductSightings, useUpdateSighting } from "../../api/sightings";
 import type { Product, Sighting } from "../../api/types";
 import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import c from "../catalog/catalog.module.css";
 import { StorePicker } from "./StorePicker";
 import { TagFieldsForm } from "./TagFieldsForm";
-import { formatTagPrice, formatUnitPrice } from "./format";
 import s from "./sightings.module.css";
 import { parseTag, tagFromSighting } from "./tagFields";
 
 /** A Product's Sightings, newest first, each with its Unit price; they can be edited and deleted here. */
 export function SightingHistory({ product }: { product: Product }) {
   const sightings = useProductSightings(product.id);
-  const currency = useCurrencySymbol();
+  const price = usePriceDisplay();
   const remove = useDeleteSighting();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Sighting | null>(null);
@@ -66,15 +65,15 @@ export function SightingHistory({ product }: { product: Product }) {
                         {sighting.storeName} · {sighting.date}
                       </span>
                       <span className={c.meta}>
-                        {formatTagPrice(currency, sighting.price, sighting.basis)}
+                        {price.tagPrice(sighting.price, sighting.basis)}
                         {sighting.unitPrice !== null && (
                           <>
                             {" · "}
-                            <span className={s.unitPrice}>{formatUnitPrice(currency, sighting.unitPrice, product.measure)}</span>
+                            <span className={s.unitPrice}>{price.unitPrice(sighting.unitPrice, product.measure)}</span>
                           </>
                         )}
                         {sighting.claimedRegularPrice !== null && (
-                          <>{" · "}regular {formatTagPrice(currency, sighting.claimedRegularPrice, sighting.basis)}</>
+                          <>{" · "}regular {price.tagPrice(sighting.claimedRegularPrice, sighting.basis)}</>
                         )}
                       </span>
                     </div>
@@ -112,7 +111,7 @@ function EditSighting({ product, sighting, onDone }: { product: Product; sightin
   const [storeId, setStoreId] = useState(String(sighting.storeId));
   const [tag, setTag] = useState(() => tagFromSighting(sighting));
   const [problem, setProblem] = useState<string | null>(null);
-  const currency = useCurrencySymbol();
+  const price = usePriceDisplay();
 
   const onSave = (e: FormEvent) => {
     e.preventDefault();
@@ -141,7 +140,7 @@ function EditSighting({ product, sighting, onDone }: { product: Product; sightin
         onChange={setTag}
         measure={product.measure}
         soldAs={product.items.find((i) => i.id === Number(itemId))?.soldAs}
-        currency={currency}
+        currency={price.currencySymbol}
       />
       {problem && <p role="alert" className={c.error}>{problem}</p>}
       {update.isError && <p role="alert" className={c.error}>{errorText(update.error)}</p>}
