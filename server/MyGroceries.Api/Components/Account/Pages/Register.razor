@@ -10,6 +10,8 @@
 @inject ILogger<Register> Logger
 @inject IdentityRedirectManager RedirectManager
 @inject IOptions<RegistrationOptions> Registration
+@inject IOptions<EmailOptions> Email
+@inject AccountEmails AccountEmails
 
 <PageTitle>Create an account</PageTitle>
 
@@ -19,6 +21,11 @@
 {
     <p class="auth-subtitle" role="alert">Registration is closed on this server. Ask its host for an account.</p>
     <p class="auth-footer-text">Already have an account? <a href="Account/Login">Sign in</a></p>
+}
+else if (awaitingConfirmation)
+{
+    <p class="auth-subtitle" role="status">Check your email: we sent a link to confirm your address. Follow it, then sign in.</p>
+    <p class="auth-footer-text">No email? <a href="Account/ResendEmailConfirmation">Send the link again</a></p>
 }
 else
 {
@@ -53,6 +60,7 @@ else
 
 @code {
     private IEnumerable<IdentityError>? identityErrors;
+    private bool awaitingConfirmation;
 
     [SupplyParameterFromForm]
     private InputModel Input { get; set; } = default!;
@@ -73,7 +81,9 @@ else
         if (!Registration.Value.IsOpen)
             return;
 
-        var user = new AppUser { UserName = Input.Email, Email = Input.Email };
+        // Without email nothing could confirm the address, so it counts as confirmed: turning SMTP on later never
+        // locks the account out.
+        var user = new AppUser { UserName = Input.Email, Email = Input.Email, EmailConfirmed = !Email.Value.IsConfigured };
         var result = await UserManager.CreateAsync(user, Input.Password);
 
         if (!result.Succeeded)
@@ -83,6 +93,14 @@ else
         }
 
         Logger.LogInformation("Account created with a password.");
+
+        if (Email.Value.IsConfigured)
+        {
+            // Signed in only once the email is confirmed.
+            await AccountEmails.SendConfirmationAsync(user);
+            awaitingConfirmation = true;
+            return;
+        }
 
         // Persistent like every sign-in: 30 days, renewed as the app is used.
         await SignInManager.SignInAsync(user, isPersistent: true);

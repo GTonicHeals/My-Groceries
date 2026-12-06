@@ -20,7 +20,8 @@ public sealed class FakeAuthenticator : IDisposable
     /// <param name="origin">The page origin the browser would report (the test host is http://localhost).</param>
     public FakeAuthenticator(string origin = "http://localhost") => Origin = origin;
 
-    public string Origin { get; }
+    /// <summary>The origin the next ceremony reports; change it to play a look-alike site relaying the ceremony.</summary>
+    public string Origin { get; set; }
 
     public byte[] CredentialId { get; } = RandomNumberGenerator.GetBytes(16);
 

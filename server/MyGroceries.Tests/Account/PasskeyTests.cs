@@ -335,6 +335,84 @@ public sealed class PasskeyTests(ApiTestHostFixture fixture) : IClassFixture<Api
         (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
     }
 
+    [Fact]
+    public async Task Request_options_for_an_anonymous_visitor_name_no_credentials()
+    {
+        var client = Host.CreateClient();
+        var token = FormToken(await client.GetStringAsync("/Account/Login"));
+
+        var options = System.Text.Json.Nodes.JsonNode.Parse(await PostOptionsAsync(client, RequestOptions, token))!;
+
+        (options["allowCredentials"]?.AsArray() ?? []).Should().BeEmpty(
+            "listing credentials would reveal which passkeys exist");
+    }
+
+    [Fact]
+    public async Task A_passkey_signed_for_another_origin_does_not_sign_in()
+    {
+        var email = ApiTestHost.NewEmail();
+        using var device = new FakeAuthenticator();
+        await AddPasskeyAsync(await Host.SignedInClientAsync(email), device, "Phone");
+        device.Origin = "https://groceries.example.evil";
+        var client = Host.CreateClient();
+
+        var signIn = await PasskeySignInAsync(client, device);
+
+        signIn.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await signIn.Content.ReadAsStringAsync()).Should().Contain("Error: Invalid sign-in attempt.");
+        (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task A_locked_out_account_signing_in_with_a_passkey_goes_to_the_lockout_page()
+    {
+        var email = ApiTestHost.NewEmail();
+        using var device = new FakeAuthenticator();
+        await AddPasskeyAsync(await Host.SignedInClientAsync(email), device, "Phone");
+        for (var i = 0; i < 5; i++)
+            await AccountForms.SignInAsync(Host.CreateClient(), email, "Wr0ng!Passw0rd");
+        var client = Host.CreateClient();
+
+        var signIn = await PasskeySignInAsync(client, device);
+
+        signIn.StatusCode.Should().Be(HttpStatusCode.Redirect);
+        AccountForms.LocationPath(signIn).Should().Be("/Account/Lockout");
+        (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Signing_in_with_a_passkey_clears_earlier_failed_password_attempts()
+    {
+        var email = ApiTestHost.NewEmail();
+        using var device = new FakeAuthenticator();
+        await AddPasskeyAsync(await Host.SignedInClientAsync(email), device, "Phone");
+        for (var i = 0; i < 4; i++)
+            await AccountForms.SignInAsync(Host.CreateClient(), email, "Wr0ng!Passw0rd");
+
+        await PasskeySignInAsync(Host.CreateClient(), device);
+        var oneMoreWrong = await AccountForms.SignInAsync(Host.CreateClient(), email, "Wr0ng!Passw0rd");
+
+        oneMoreWrong.StatusCode.Should().Be(HttpStatusCode.OK, "a fifth wrong password in a row would lock the account");
+        AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email)).Should().Be("/");
+    }
+
+    [Fact]
+    public async Task With_smtp_an_unconfirmed_account_cannot_sign_in_with_a_passkey()
+    {
+        using var host = new ApiTestHost(ApiTestHost.SmtpSettings);
+        var email = ApiTestHost.NewEmail();
+        using var device = new FakeAuthenticator();
+        await AddPasskeyAsync(await host.SignedInClientAsync(email), device, "Phone");
+        await host.SetEmailConfirmedAsync(email, false);
+        var client = host.CreateClient();
+
+        var signIn = await PasskeySignInAsync(client, device);
+
+        signIn.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await signIn.Content.ReadAsStringAsync()).Should().Contain("Error: Confirm your email before signing in.");
+        (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
     // --- Helpers: what the browser and passkeys.js do -------------------------------------------------
 
     /// <summary>

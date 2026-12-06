@@ -8,7 +8,12 @@ using MyGroceries.Components;
 using MyGroceries.Components.Account;
 using MyGroceries.Data;
 
-var builder = WebApplication.CreateBuilder(args);
+// The reset-password verb's arguments (an email) are not configuration: keep them away from the builder.
+var resetPasswordVerb = args is [HostPasswordReset.Verb, ..];
+var builder = WebApplication.CreateBuilder(resetPasswordVerb ? [] : args);
+if (resetPasswordVerb)
+    // Only the verb's own output: no startup or SQL logging around the printed password.
+    builder.Logging.ClearProviders();
 
 // Behind a TLS-terminating reverse proxy (tailscale serve, Funnel, Caddy...) the app sees plain HTTP; honour
 // X-Forwarded-For/-Proto so the request scheme is https (Secure cookies, antiforgery, https redirects and links).
@@ -142,10 +147,20 @@ builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseSqlite(
 builder.Services.AddScoped<AppDbContext>(sp =>
     sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
 
+// Email is optional (same settings as My Budget). With an SMTP host, new accounts confirm their email before signing
+// in and passwords are reset by email; without one, nothing could deliver a link, so neither happens and the host
+// resets passwords on the server (the reset-password verb below).
+var emailConfigured = builder.Configuration.GetSection(EmailOptions.SectionName).Get<EmailOptions>()?.IsConfigured ?? false;
+builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection(EmailOptions.SectionName));
+if (emailConfigured)
+    builder.Services.AddSingleton<IEmailSender<AppUser>, SmtpEmailSender>();
+else
+    builder.Services.AddSingleton<IEmailSender<AppUser>, IdentityNoOpEmailSender>();
+builder.Services.AddScoped<AccountEmails>();
+
 builder.Services.AddIdentityCore<AppUser>(options =>
     {
-        // Email confirmation comes with optional SMTP; until then accounts are usable straight away.
-        options.SignIn.RequireConfirmedAccount = false;
+        options.SignIn.RequireConfirmedAccount = emailConfigured;
         // Version3 includes the passkeys table (AspNetUserPasskeys, in the Initial migration).
         options.Stores.SchemaVersion = IdentitySchemaVersions.Version3;
 
@@ -192,6 +207,13 @@ var app = builder.Build();
 using (var scope = app.Services.CreateScope())
     scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.Migrate();
 
+// Host-side password reset: `dotnet MyGroceries.Api.dll reset-password <email>` runs this and exits (no web server).
+if (resetPasswordVerb)
+{
+    Environment.ExitCode = await HostPasswordReset.RunAsync(app.Services, args[1..], Console.Out, Console.Error);
+    return;
+}
+
 app.UseForwardedHeaders();
 
 if (!app.Environment.IsDevelopment())
@@ -205,6 +227,7 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();
+app.UseEmailPagesOnlyWithSmtp();
 
 app.MapApi();
 app.MapRazorComponents<App>();

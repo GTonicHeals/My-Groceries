@@ -12,6 +12,7 @@
 @inject NavigationManager NavigationManager
 @inject IdentityRedirectManager RedirectManager
 @inject IOptions<RegistrationOptions> Registration
+@inject IOptions<EmailOptions> Email
 
 <PageTitle>Sign in</PageTitle>
 
@@ -39,6 +40,14 @@
     <p class="auth-or">or</p>
     <p class="text-danger" role="alert" data-passkey-error hidden></p>
     <button type="button" class="w-100 btn btn-lg" data-passkey="request" data-options-url="/Account/PasskeyRequestOptions">Sign in with a passkey</button>
+
+    @if (Email.Value.IsConfigured)
+    {
+        <p class="auth-footer-text">
+            <a href="Account/ForgotPassword">Forgot your password?</a>
+            · <a href="Account/ResendEmailConfirmation">Resend the email confirmation</a>
+        </p>
+    }
 
     @if (Registration.Value.IsOpen)
     {
@@ -100,11 +109,18 @@
             Logger.LogWarning("Account locked out.");
             RedirectManager.RedirectTo("Account/Lockout");
         }
+        else if (result.IsNotAllowed)
+        {
+            // With SMTP on, the only reason an account may not sign in: its email is not confirmed yet.
+            statusMessage = ConfirmEmailFirst;
+        }
         else
         {
             statusMessage = "Error: Invalid sign-in attempt.";
         }
     }
+
+    private const string ConfirmEmailFirst = "Error: Confirm your email before signing in. Follow the link we sent you.";
 
     /// <summary>
     /// Signs in with the passkey the device returned. Like SignInManager.PasskeySignInAsync, but persistent like a
@@ -128,13 +144,21 @@
             return;
         }
 
+        if (!await SignInManager.CanSignInAsync(user))
+        {
+            statusMessage = ConfirmEmailFirst;
+            return;
+        }
+
         // Store the authenticator's new signature count, as PasskeySignInAsync does.
-        if (!await SignInManager.CanSignInAsync(user) || !(await UserManager.AddOrUpdatePasskeyAsync(user, assertion.Passkey)).Succeeded)
+        if (!(await UserManager.AddOrUpdatePasskeyAsync(user, assertion.Passkey)).Succeeded)
         {
             statusMessage = "Error: Invalid sign-in attempt.";
             return;
         }
 
+        // A successful sign-in clears earlier failed attempts, as a password sign-in does.
+        await UserManager.ResetAccessFailedCountAsync(user);
         await SignInManager.SignInAsync(user, isPersistent: true, authenticationMethod: "pkey");
         Logger.LogInformation("Account signed in with a passkey.");
         RedirectManager.RedirectToReturnUrlOrDefault(ReturnUrl);

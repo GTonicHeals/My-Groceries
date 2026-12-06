@@ -21,13 +21,25 @@ namespace MyGroceries.Tests.Infrastructure;
 /// </summary>
 public sealed class ApiTestHost : IDisposable
 {
-    private readonly string _dir = Directory.CreateTempSubdirectory("mygroceries-api").FullName;
+    /// <summary>Settings that turn on email: an SMTP host (nothing connects to it; <see cref="Mail"/> captures the mail).</summary>
+    public static readonly IReadOnlyDictionary<string, string?> SmtpSettings =
+        new Dictionary<string, string?> { ["Email:Smtp:Host"] = "smtp.example.test" };
+
+    private readonly string _dir;
+    private readonly bool _ownsDir;
     private readonly WebApplicationFactory<Program> _factory;
 
     /// <param name="settings">Configuration values, e.g. <c>Registration:Mode</c> or <c>Cookies:RequireHttps</c>.</param>
     /// <param name="environment">The hosting environment (Production exercises the secure-by-default settings).</param>
     public ApiTestHost(IReadOnlyDictionary<string, string?>? settings = null, string environment = "Development")
+        : this(Directory.CreateTempSubdirectory("mygroceries-api").FullName, ownsDir: true, settings, environment)
     {
+    }
+
+    private ApiTestHost(string dir, bool ownsDir, IReadOnlyDictionary<string, string?>? settings, string environment)
+    {
+        _dir = dir;
+        _ownsDir = ownsDir;
         var contentRoot = Path.Combine(_dir, "content");
         Directory.CreateDirectory(contentRoot);
         WebRoot = Path.Combine(_dir, "wwwroot");
@@ -51,6 +63,8 @@ public sealed class ApiTestHost : IDisposable
                 services.AddSingleton<TimeProvider>(Clock);
                 services.RemoveAll<IBarcodeLookup>();
                 services.AddSingleton<IBarcodeLookup>(Barcodes);
+                services.RemoveAll<IEmailSender<AppUser>>();
+                services.AddSingleton<IEmailSender<AppUser>>(Mail);
             });
         });
     }
@@ -64,6 +78,19 @@ public sealed class ApiTestHost : IDisposable
 
     /// <summary>The fake barcode lookup standing in for Open Food Facts: teach it barcodes with <see cref="FakeBarcodeLookup.Know"/>.</summary>
     public FakeBarcodeLookup Barcodes { get; } = new();
+
+    /// <summary>
+    /// Captures the account emails (confirmation, password reset) instead of sending them. Only a host started with
+    /// an SMTP host (<see cref="SmtpSettings"/>) sends any.
+    /// </summary>
+    public FakeEmailSender Mail { get; } = new();
+
+    /// <summary>
+    /// The same server restarted with other settings: a second host over this one's database and keys (an account
+    /// and its sign-in cookie carry over). Dispose it before this one, which deletes the files.
+    /// </summary>
+    public ApiTestHost Restart(IReadOnlyDictionary<string, string?>? settings = null, string environment = "Development") =>
+        new(_dir, ownsDir: false, settings, environment);
 
     /// <summary>The app's services (for inspecting what the app registered, such as its routes).</summary>
     public IServiceProvider Services => _factory.Services;
@@ -98,14 +125,28 @@ public sealed class ApiTestHost : IDisposable
     public async Task<(HttpClient Alice, HttpClient Bob)> TwoAccountsAsync() =>
         (await SignedInClientAsync(), await SignedInClientAsync());
 
-    /// <summary>Creates an account directly (works whatever the registration mode).</summary>
-    public async Task CreateAccountAsync(string email, string password = AccountForms.Password)
+    /// <summary>
+    /// Creates an account directly (works whatever the registration mode). Its email counts as confirmed unless
+    /// <paramref name="emailConfirmed"/> is false, so it can sign in whether or not email is configured.
+    /// </summary>
+    public async Task CreateAccountAsync(string email, string password = AccountForms.Password, bool emailConfirmed = true)
     {
         using var scope = _factory.Services.CreateScope();
         var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
-        var result = await users.CreateAsync(new AppUser { UserName = email, Email = email }, password);
+        var result = await users.CreateAsync(
+            new AppUser { UserName = email, Email = email, EmailConfirmed = emailConfirmed }, password);
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join(", ", result.Errors.Select(e => e.Description)));
+    }
+
+    /// <summary>Marks an account's email as confirmed or not, as if it had (not) followed a confirmation link.</summary>
+    public async Task SetEmailConfirmedAsync(string email, bool confirmed)
+    {
+        using var scope = _factory.Services.CreateScope();
+        var users = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var user = await users.FindByEmailAsync(email) ?? throw new InvalidOperationException($"No account {email}.");
+        user.EmailConfirmed = confirmed;
+        await users.UpdateAsync(user);
     }
 
     public static string NewEmail() => $"{Guid.NewGuid():N}@example.test";
@@ -121,6 +162,8 @@ public sealed class ApiTestHost : IDisposable
     {
         _factory.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        if (!_ownsDir)
+            return;
         try { Directory.Delete(_dir, recursive: true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
     }
 

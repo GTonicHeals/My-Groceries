@@ -1,0 +1,62 @@
+@page "/Account/ResendEmailConfirmation"
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Identity
+@using MyGroceries.Data
+
+@inject UserManager<AppUser> UserManager
+@inject AccountEmails AccountEmails
+
+@* Only with SMTP configured (EmailPages). The reply is the same whether or not an account has the email. *@
+
+<PageTitle>Resend the email confirmation</PageTitle>
+
+<h1>Resend the email confirmation</h1>
+
+@if (sent)
+{
+    <p class="auth-subtitle" role="status">If an unconfirmed account has this email, a new confirmation link is on its way.</p>
+    <p class="auth-footer-text"><a href="Account/Login">Sign in</a></p>
+}
+else
+{
+    <p class="auth-subtitle">Enter the email you signed up with.</p>
+    <EditForm Model="Input" method="post" OnValidSubmit="Resend" FormName="resend-email-confirmation">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="text-danger" role="alert" />
+        <div class="form-floating">
+            <InputText @bind-Value="Input.Email" id="Input.Email" class="form-control" autocomplete="username" aria-required="true" placeholder="name@example.com" />
+            <label for="Input.Email">Email</label>
+            <ValidationMessage For="() => Input.Email" class="text-danger" />
+        </div>
+        <button type="submit" class="w-100 btn btn-lg btn-primary">Send the link</button>
+    </EditForm>
+}
+
+@code {
+    private bool sent;
+
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = default!;
+
+    protected override void OnInitialized()
+    {
+        Input ??= new();
+    }
+
+    private async Task Resend()
+    {
+        var user = await UserManager.FindByEmailAsync(Input.Email);
+        if (user is not null && !await UserManager.IsEmailConfirmedAsync(user))
+            await AccountEmails.SendConfirmationAsync(user);
+
+        sent = true;
+    }
+
+    private sealed class InputModel
+    {
+        [Required]
+        [EmailAddress]
+        public string Email { get; set; } = "";
+    }
+}

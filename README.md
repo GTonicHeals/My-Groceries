@@ -68,6 +68,33 @@ passkeys again (see [ADR 0001](docs/adr/0001-self-hosted-with-a-local-receipt-mo
 | --- | --- | --- | --- |
 | `Passkeys__ServerDomain` | a domain, e.g. `groceries.example.com` | the request's hostname | Pins the relying party instead of taking it from each request. It must be the hostname you serve on or a parent domain of it. Changing it has the same effect as changing the hostname. |
 
+### Email (optional)
+
+Email is optional. Configure it with the `Email__Smtp__*` settings (same shape as My Budget):
+
+| Setting | Default | What it does |
+| --- | --- | --- |
+| `Email__Smtp__Host` | none | The SMTP server. **Setting it turns email on.** |
+| `Email__Smtp__Port` | `587` | |
+| `Email__Smtp__UseStartTls` | `true` | STARTTLS (port 587). `false` lets the client pick, e.g. TLS on connect on port 465. |
+| `Email__Smtp__Username`, `Email__Smtp__Password` | none | Secrets: keep them out of files you commit (an `.env` file next to the compose file works). |
+| `Email__Smtp__FromAddress`, `Email__Smtp__FromName` | `no-reply@example.invalid`, `My Groceries` | The sender of the mail. |
+
+**With SMTP**, a new account must confirm its email before it can sign in (the sign-up page sends a link; the sign-in
+page can send it again), and **Forgot your password?** on the sign-in page emails a reset link. Mail only ever
+carries a link, never a password. Links point at the hostname the request came in on, so set `AllowedHosts` to
+your hostname (e.g. `AllowedHosts: groceries.example.com`) so nobody can ask for a reset link that points elsewhere.
+
+**Without SMTP**, accounts need no confirmation and there is no reset by email. Accounts created without SMTP stay
+usable if you turn it on later. To reset a forgotten password, run on the server:
+
+```sh
+docker compose exec mygroceries dotnet MyGroceries.Api.dll reset-password someone@example.com
+```
+
+It prints a new random password **once**: give it to the account's owner. Their other sign-ins end within 30
+minutes. Passkeys keep working. The command works with SMTP configured too.
+
 ### Backup
 
 Back up the `mygroceries-data` volume (`/app/App_Data` in the container). It holds the SQLite database **and**

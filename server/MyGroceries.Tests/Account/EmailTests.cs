@@ -1,0 +1,275 @@
+using System.Net;
+using System.Net.Http.Json;
+using FluentAssertions;
+using MyGroceries.Tests.Infrastructure;
+
+namespace MyGroceries.Tests.Account;
+
+/// <summary>A host with SMTP configured (<c>Email:Smtp:Host</c>); <see cref="ApiTestHost.Mail"/> captures the mail.</summary>
+public sealed class SmtpHostFixture : IDisposable
+{
+    public ApiTestHost Host { get; } = new(ApiTestHost.SmtpSettings);
+
+    public void Dispose() => Host.Dispose();
+}
+
+/// <summary>
+/// With SMTP configured: a new account confirms its email before it can sign in, and a forgotten password is reset
+/// through a link sent by email.
+/// </summary>
+[Collection(ApiHostCollection.Name)]
+public sealed class EmailWithSmtpTests(SmtpHostFixture fixture) : IClassFixture<SmtpHostFixture>
+{
+    private const string NewPassword = "N3w!Passw0rd-x";
+
+    private ApiTestHost Host => fixture.Host;
+
+    // --- Confirming the email --------------------------------------------------------------------------
+
+    [Fact]
+    public async Task Registering_sends_a_confirmation_link_and_does_not_sign_in()
+    {
+        var email = ApiTestHost.NewEmail();
+        var client = Host.CreateClient();
+
+        var register = await AccountForms.RegisterAsync(client, email);
+
+        register.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await register.Content.ReadAsStringAsync()).Should().Contain("Check your email");
+        Host.Mail.SentTo(email).Should().ContainSingle().Which.Kind.Should().Be(EmailKind.Confirmation);
+        (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task An_unconfirmed_account_cannot_sign_in_and_is_told_to_confirm()
+    {
+        var email = ApiTestHost.NewEmail();
+        await AccountForms.RegisterAsync(Host.CreateClient(), email);
+        var client = Host.CreateClient();
+
+        var signIn = await AccountForms.SignInAsync(client, email);
+
+        signIn.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await signIn.Content.ReadAsStringAsync()).Should().Contain("Error: Confirm your email before signing in.");
+        (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+    }
+
+    [Fact]
+    public async Task Following_the_confirmation_link_lets_the_account_sign_in()
+    {
+        var email = ApiTestHost.NewEmail();
+        await AccountForms.RegisterAsync(Host.CreateClient(), email);
+        var client = Host.CreateClient();
+
+        var confirm = await client.GetAsync(Host.Mail.LatestLink(email, EmailKind.Confirmation));
+
+        confirm.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await confirm.Content.ReadAsStringAsync()).Should().Contain("Email confirmed");
+        (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.Unauthorized,
+            "the link confirms the email but does not sign anyone in");
+        var signIn = await AccountForms.SignInAsync(client, email);
+        AccountForms.LocationPath(signIn).Should().Be("/");
+        (await client.GetFromJsonAsync<MeResponse>("/api/me"))!.Email.Should().Be(email);
+    }
+
+    [Fact]
+    public async Task A_tampered_confirmation_link_confirms_nothing()
+    {
+        var email = ApiTestHost.NewEmail();
+        await AccountForms.RegisterAsync(Host.CreateClient(), email);
+        var link = Host.Mail.LatestLink(email, EmailKind.Confirmation);
+
+        var confirm = await Host.CreateClient().GetAsync(link.Replace("code=", "code=AAAA"));
+
+        (await confirm.Content.ReadAsStringAsync()).Should().Contain("Error: This confirmation link is not valid.");
+        var signIn = await AccountForms.SignInAsync(Host.CreateClient(), email);
+        signIn.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task Resending_the_confirmation_sends_a_new_link_that_works()
+    {
+        var email = ApiTestHost.NewEmail();
+        await AccountForms.RegisterAsync(Host.CreateClient(), email);
+
+        var resend = await ResendConfirmationAsync(Host.CreateClient(), email);
+
+        (await resend.Content.ReadAsStringAsync()).Should().Contain(ResendReply);
+        Host.Mail.SentTo(email).Should().HaveCount(2).And.OnlyContain(m => m.Kind == EmailKind.Confirmation);
+        await Host.CreateClient().GetAsync(Host.Mail.LatestLink(email, EmailKind.Confirmation));
+        AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email)).Should().Be("/");
+    }
+
+    [Fact]
+    public async Task Resending_to_an_unknown_email_gives_the_same_reply_and_sends_nothing()
+    {
+        var email = ApiTestHost.NewEmail();
+
+        var resend = await ResendConfirmationAsync(Host.CreateClient(), email);
+
+        resend.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await resend.Content.ReadAsStringAsync()).Should().Contain(ResendReply);
+        Host.Mail.SentTo(email).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task The_sign_in_page_links_to_password_reset_and_resending_the_confirmation()
+    {
+        var html = await Host.CreateClient().GetStringAsync("/Account/Login");
+
+        html.Should().Contain("href=\"Account/ForgotPassword\"");
+        html.Should().Contain("href=\"Account/ResendEmailConfirmation\"");
+    }
+
+    // --- Resetting a forgotten password ----------------------------------------------------------------
+
+    [Fact]
+    public async Task A_password_can_be_reset_through_the_emailed_link()
+    {
+        var email = ApiTestHost.NewEmail();
+        await Host.CreateAccountAsync(email);
+
+        var forgot = await ForgotPasswordAsync(Host.CreateClient(), email);
+        (await forgot.Content.ReadAsStringAsync()).Should().Contain(ForgotReply);
+        var reset = await ResetPasswordAsync(Host.CreateClient(), Host.Mail.LatestLink(email, EmailKind.PasswordReset), email);
+
+        reset.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await reset.Content.ReadAsStringAsync()).Should().Contain("Your password has been reset.");
+        AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email, NewPassword)).Should().Be("/");
+        (await AccountForms.SignInAsync(Host.CreateClient(), email)).StatusCode.Should().Be(HttpStatusCode.OK,
+            "the old password no longer signs in");
+    }
+
+    [Fact]
+    public async Task Forgot_password_for_an_unknown_email_gives_the_same_reply_and_sends_nothing()
+    {
+        var known = ApiTestHost.NewEmail();
+        await Host.CreateAccountAsync(known);
+        var unknown = ApiTestHost.NewEmail();
+
+        var forKnown = await ForgotPasswordAsync(Host.CreateClient(), known);
+        var forUnknown = await ForgotPasswordAsync(Host.CreateClient(), unknown);
+
+        forUnknown.StatusCode.Should().Be(forKnown.StatusCode);
+        Reply(await forUnknown.Content.ReadAsStringAsync()).Should().Be(Reply(await forKnown.Content.ReadAsStringAsync()));
+        Host.Mail.SentTo(unknown).Should().BeEmpty();
+        Host.Mail.SentTo(known).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_reset_link_works_only_once()
+    {
+        var email = ApiTestHost.NewEmail();
+        await Host.CreateAccountAsync(email);
+        await ForgotPasswordAsync(Host.CreateClient(), email);
+        var link = Host.Mail.LatestLink(email, EmailKind.PasswordReset);
+        await ResetPasswordAsync(Host.CreateClient(), link, email);
+
+        var again = await ResetPasswordAsync(Host.CreateClient(), link, email, "An0ther!Passw0rd");
+
+        (await again.Content.ReadAsStringAsync()).Should().Contain("Error: This password reset link is not valid.");
+        AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), email, NewPassword)).Should().Be("/");
+    }
+
+    [Fact]
+    public async Task A_reset_link_resets_only_the_account_it_was_sent_to()
+    {
+        var alice = ApiTestHost.NewEmail();
+        var bob = ApiTestHost.NewEmail();
+        await Host.CreateAccountAsync(alice);
+        await Host.CreateAccountAsync(bob);
+        await ForgotPasswordAsync(Host.CreateClient(), alice);
+
+        var reset = await ResetPasswordAsync(Host.CreateClient(), Host.Mail.LatestLink(alice, EmailKind.PasswordReset), bob);
+
+        (await reset.Content.ReadAsStringAsync()).Should().Contain("Error: This password reset link is not valid.");
+        AccountForms.LocationPath(await AccountForms.SignInAsync(Host.CreateClient(), bob)).Should().Be("/");
+    }
+
+    // --- Helpers ---------------------------------------------------------------------------------------
+
+    private const string ResendReply = "If an unconfirmed account has this email, a new confirmation link is on its way.";
+    private const string ForgotReply = "If an account has this email, a password reset link is on its way.";
+
+    private static Task<HttpResponseMessage> ResendConfirmationAsync(HttpClient client, string email) =>
+        AccountForms.SubmitAsync(client, "/Account/ResendEmailConfirmation", "resend-email-confirmation",
+            new() { ["Input.Email"] = email });
+
+    private static Task<HttpResponseMessage> ForgotPasswordAsync(HttpClient client, string email) =>
+        AccountForms.SubmitAsync(client, "/Account/ForgotPassword", "forgot-password", new() { ["Input.Email"] = email });
+
+    /// <summary>Opens the emailed link and submits the reset form on it.</summary>
+    private static Task<HttpResponseMessage> ResetPasswordAsync(
+        HttpClient client, string link, string email, string password = NewPassword) =>
+        AccountForms.SubmitAsync(client, new Uri(link).PathAndQuery, "reset-password", new()
+        {
+            ["Input.Email"] = email,
+            ["Input.Password"] = password,
+            ["Input.ConfirmPassword"] = password,
+        });
+
+    /// <summary>The page's main reply, without the per-request antiforgery token.</summary>
+    private static string Reply(string html) =>
+        System.Text.RegularExpressions.Regex.Match(html, "<main.*</main>", System.Text.RegularExpressions.RegexOptions.Singleline)
+            .Value.Split("__RequestVerificationToken")[0];
+
+    private sealed record MeResponse(string Email);
+}
+
+/// <summary>Without SMTP (the default): no confirmation, no reset by email, and the email pages do not exist.</summary>
+[Collection(ApiHostCollection.Name)]
+public sealed class EmailWithoutSmtpTests(ApiTestHostFixture fixture) : IClassFixture<ApiTestHostFixture>
+{
+    private ApiTestHost Host => fixture.Host;
+
+    [Theory]
+    [InlineData("/Account/ConfirmEmail?userId=x&code=y")]
+    [InlineData("/Account/ResendEmailConfirmation")]
+    [InlineData("/Account/ForgotPassword")]
+    [InlineData("/Account/ResetPassword?code=y")]
+    public async Task The_email_pages_are_not_found(string path)
+    {
+        var get = await Host.CreateClient().GetAsync(path);
+        var post = await Host.CreateClient().PostAsync(path, new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["Input.Email"] = "someone@example.test",
+        }));
+
+        get.StatusCode.Should().Be(HttpStatusCode.NotFound);
+        post.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task The_sign_in_page_offers_no_reset_by_email()
+    {
+        var html = await Host.CreateClient().GetStringAsync("/Account/Login");
+
+        html.Should().NotContain("ForgotPassword").And.NotContain("ResendEmailConfirmation");
+    }
+
+    [Fact]
+    public async Task Registering_signs_in_straight_away_and_sends_no_mail()
+    {
+        var email = ApiTestHost.NewEmail();
+        var client = Host.CreateClient();
+
+        var register = await AccountForms.RegisterAsync(client, email);
+
+        AccountForms.LocationPath(register).Should().Be("/");
+        (await client.GetAsync("/api/me")).StatusCode.Should().Be(HttpStatusCode.OK);
+        Host.Mail.SentTo(email).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task An_account_registered_without_smtp_still_signs_in_once_smtp_is_configured()
+    {
+        using var host = new ApiTestHost();
+        var email = ApiTestHost.NewEmail();
+        await AccountForms.RegisterAsync(host.CreateClient(), email);
+
+        using var withSmtp = host.Restart(ApiTestHost.SmtpSettings);
+        var signIn = await AccountForms.SignInAsync(withSmtp.CreateClient(), email);
+
+        AccountForms.LocationPath(signIn).Should().Be("/");
+    }
+}

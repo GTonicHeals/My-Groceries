@@ -1,0 +1,44 @@
+@page "/Account/ConfirmEmail"
+
+@using Microsoft.AspNetCore.Identity
+@using MyGroceries.Data
+
+@inject UserManager<AppUser> UserManager
+
+@* Only with SMTP configured (EmailPages). The link confirms the email; it does not sign in: it lives on in the mailbox
+   and the browser history, where anyone could replay it. *@
+
+<PageTitle>Confirm email</PageTitle>
+
+@if (succeeded)
+{
+    <h1>Email confirmed</h1>
+    <p class="auth-subtitle" role="status">Thank you. You can sign in now.</p>
+    <p class="auth-footer-text"><a href="Account/Login">Sign in</a></p>
+}
+else
+{
+    <h1>Confirm email</h1>
+    <StatusMessage Message="Error: This confirmation link is not valid. Ask for a new one." />
+    <p class="auth-footer-text"><a href="Account/ResendEmailConfirmation">Send a new link</a></p>
+}
+
+@code {
+    private bool succeeded;
+
+    [SupplyParameterFromQuery]
+    private string? UserId { get; set; }
+
+    [SupplyParameterFromQuery]
+    private string? Code { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        var token = AccountEmails.DecodeToken(Code);
+        var user = UserId is null ? null : await UserManager.FindByIdAsync(UserId);
+        if (user is null || token is null)
+            return;
+
+        succeeded = (await UserManager.ConfirmEmailAsync(user, token)).Succeeded;
+    }
+}
