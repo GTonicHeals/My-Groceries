@@ -20,11 +20,15 @@ public sealed record ReceiptResponse(
 
 /// <summary>
 /// What confirming a read receipt would save, to start from: the Store proposed from the header (or GPS at upload),
-/// null when the user must pick; the receipt's date and total; and each line with the price paid for one.
+/// null when the user must pick; the receipt's date, printed subtotal and total; whether the reading adds up
+/// (<c>addUp</c>: each check's counted, printed and difference, or null when it could not be made, and <c>addsUp</c>:
+/// true when every check made matches, null when none could be); and each line with the price paid for one.
 /// </summary>
-public sealed record ReceiptProposalResponse(int? StoreId, DateOnly? Date, decimal? Total, IReadOnlyList<ProposedLine> Lines)
+public sealed record ReceiptProposalResponse(
+    int? StoreId, DateOnly? Date, decimal? Subtotal, decimal? Total, AddUpCheck AddUp, IReadOnlyList<ProposedLine> Lines)
 {
-    public static ReceiptProposalResponse From(ReceiptProposal p) => new(p.StoreId, p.Date, p.Total, p.Lines);
+    public static ReceiptProposalResponse From(ReceiptProposal p) =>
+        new(p.StoreId, p.Date, p.Subtotal, p.Total, p.AddUp, p.Lines);
 }
 
 /// <summary>A receipt line matched to an Item: its position on the receipt, the price paid and what it is per (a package when omitted).</summary>

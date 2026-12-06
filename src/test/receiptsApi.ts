@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import type { ParsedReceipt, PriceBasis, Receipt, ReceiptConfirmation, ReceiptProposal, Store, Trip } from "../api/types";
+import type { AddUpCheck, ParsedReceipt, PriceBasis, Receipt, ReceiptConfirmation, ReceiptProposal, Store, Trip } from "../api/types";
 
 /** A remembered Receipt name: the Item, or the Item and the basis it was last confirmed per (Package otherwise). */
 export type RememberedName = number | { itemId: number; basis: PriceBasis };
@@ -19,6 +19,7 @@ export function parsedReceiptFixture(overrides: Partial<ParsedReceipt> = {}): Pa
       { name: "TVQ", amount: 0.71 },
     ],
     total: 8.21,
+    itemCount: null,
     ...overrides,
   };
 }
@@ -57,13 +58,19 @@ export function tripFixture(overrides: Partial<Trip> = {}): Trip {
  */
 export function proposalFor(
   receipt: Receipt,
-  { storeId, remembered = {} }: { storeId?: number | null; remembered?: Record<string, RememberedName> } = {},
+  {
+    storeId,
+    remembered = {},
+    addUp = { lines: null, total: null, count: null, addsUp: null },
+  }: { storeId?: number | null; remembered?: Record<string, RememberedName>; addUp?: AddUpCheck } = {},
 ): ReceiptProposal {
   const parsed = receipt.parsed!;
   return {
     storeId: storeId === undefined ? receipt.proposedStoreId : storeId,
     date: parsed.date,
+    subtotal: parsed.subtotal,
     total: parsed.total,
+    addUp,
     lines: parsed.lines.map((l) => {
       const name = remembered[l.text];
       const { itemId, basis }: { itemId: number | null; basis: PriceBasis | null } =
@@ -94,6 +101,7 @@ export function receiptsApi({
   trips: initialTrips = [],
   headerStores = {},
   receiptNames = {},
+  addUps = {},
   refuseConfirmations,
 }: {
   available?: boolean;
@@ -103,6 +111,7 @@ export function receiptsApi({
   trips?: Trip[];
   headerStores?: Record<number, number | null>;
   receiptNames?: Record<number, Record<string, RememberedName>>;
+  addUps?: Record<number, AddUpCheck>;
   refuseConfirmations?: { status: number; detail: string };
 } = {}) {
   const receipts: Receipt[] = structuredClone(initial);
@@ -154,7 +163,7 @@ export function receiptsApi({
       const chosen = new URL(request.url).searchParams.get("storeId");
       const forStore = chosen === null ? proposed : Number(chosen);
       return HttpResponse.json(
-        proposalFor(receipt, { storeId: proposed, remembered: forStore === null ? {} : (receiptNames[forStore] ?? {}) }),
+        proposalFor(receipt, { storeId: proposed, remembered: forStore === null ? {} : (receiptNames[forStore] ?? {}), addUp: addUps[receipt.id] }),
       );
     }),
     http.post("/api/receipts/:id/confirm", async ({ params, request }) => {

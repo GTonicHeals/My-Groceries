@@ -204,6 +204,79 @@ describe("Confirming a receipt", () => {
   });
 });
 
+describe("The add-up check on the confirm screen", () => {
+  const result = (counted: number, printed: number) => ({ counted, printed, difference: counted - printed, matches: Math.abs(counted - printed) < 0.005 });
+
+  it("warns when the lines don't come to the receipt's subtotal, and asks to check them against the photo", async () => {
+    open({ addUps: { 7: { lines: result(45.91, 50.9), total: null, count: null, addsUp: false } } });
+
+    expect(await screen.findByText("The lines come to $45.91 but the receipt's subtotal is $50.90.")).toBeInTheDocument();
+    expect(screen.getByText("Check the lines against the photo.")).toBeInTheDocument();
+    expect(screen.queryByText("Adds up to the receipt's subtotal")).not.toBeInTheDocument();
+  });
+
+  it("warns when the subtotal plus taxes doesn't make the total", async () => {
+    open({ addUps: { 7: { lines: result(7.14, 7.14), total: result(8.21, 9.0), count: null, addsUp: false } } });
+
+    expect(await screen.findByText("The subtotal plus taxes comes to $8.21 but the receipt's total is $9.00.")).toBeInTheDocument();
+    expect(screen.queryByText(/The lines come to/)).not.toBeInTheDocument();
+  });
+
+  it("says both when both checks fail", async () => {
+    open({ addUps: { 7: { lines: result(45.91, 50.9), total: result(8.21, 9.0), count: null, addsUp: false } } });
+
+    expect(await screen.findByText(/The lines come to \$45.91/)).toBeInTheDocument();
+    expect(screen.getByText(/The subtotal plus taxes comes to \$8.21/)).toBeInTheDocument();
+  });
+
+  it("warns when the articles read don't match the printed item count", async () => {
+    open({ addUps: { 7: { lines: null, total: null, count: result(9, 10), addsUp: false } } });
+
+    expect(await screen.findByText("10 articles printed, 9 read.")).toBeInTheDocument();
+    expect(screen.getByText("Check the lines against the photo.")).toBeInTheDocument();
+  });
+
+  it("says 1 article in the singular", async () => {
+    open({ addUps: { 7: { lines: null, total: null, count: result(2, 1), addsUp: false } } });
+
+    expect(await screen.findByText("1 article printed, 2 read.")).toBeInTheDocument();
+  });
+
+  it("shows no count warning when the count matches", async () => {
+    open({ addUps: { 7: { lines: result(7.14, 7.14), total: null, count: result(10, 10), addsUp: true } } });
+
+    expect(await screen.findByText("Adds up to the receipt's subtotal")).toBeInTheDocument();
+    expect(screen.queryByText(/articles? printed/)).not.toBeInTheDocument();
+  });
+
+  it("notes that it adds up when every check that could be made matches", async () => {
+    open({ addUps: { 7: { lines: result(7.14, 7.14), total: null, count: null, addsUp: true } } });
+
+    expect(await screen.findByText("Adds up to the receipt's subtotal")).toBeInTheDocument();
+    expect(screen.queryByText(/Check the lines against the photo/)).not.toBeInTheDocument();
+  });
+
+  it("shows neither when nothing could be checked", async () => {
+    open();
+
+    await screen.findByRole("group", { name: "NATRL 2% 2L" });
+    expect(screen.queryByText(/Adds up/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Check the lines against the photo/)).not.toBeInTheDocument();
+  });
+
+  it("never blocks confirming", async () => {
+    const api = open({ headerStores: { 7: 1 }, addUps: { 7: { lines: result(45.91, 50.9), total: null, count: null, addsUp: false } } });
+    await screen.findByText(/The lines come to/);
+    await screen.findByRole("option", { name: "Maxi Laurier" });
+
+    await match("NATRL 2% 2L", "natrel", "Natrel 2% milk 2 L");
+    await confirm();
+
+    expect(await screen.findByRole("heading", { name: "Trips" })).toBeInTheDocument();
+    expect(api.confirmations).toHaveLength(1);
+  });
+});
+
 describe("Trips", () => {
   it("are listed with their Store, date and total, newest first", async () => {
     open(

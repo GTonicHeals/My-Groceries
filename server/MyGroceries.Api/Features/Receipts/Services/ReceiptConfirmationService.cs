@@ -11,13 +11,14 @@ namespace MyGroceries.Features.Receipts.Services;
 
 /// <summary>
 /// What the app suggests for confirming a read receipt: the Store (<see cref="ReceiptConfirmationService.ProposeStore"/>),
-/// the receipt's date and total, and each line with the price paid per unit. Nothing is saved until confirmed.
+/// the receipt's date, printed subtotal and total, whether it adds up (<see cref="AddUpCheck"/>), and each line with the price paid per unit. Nothing is saved until confirmed.
 /// </summary>
-public sealed record ReceiptProposal(int? StoreId, DateOnly? Date, decimal? Total, IReadOnlyList<ProposedLine> Lines);
+public sealed record ReceiptProposal(
+    int? StoreId, DateOnly? Date, decimal? Subtotal, decimal? Total, AddUpCheck AddUp, IReadOnlyList<ProposedLine> Lines);
 
 /// <summary>
-/// One receipt line as printed, with <c>Price</c>: what was paid for one, the line's price after its discount or
-/// member-price adjustment divided by the quantity, to the cent. Null when the line's price was not read.
+/// One receipt line as printed, with <c>Price</c>: what was paid for one, the line's price (after its discount or
+/// member-price adjustment, unless the receipt prints it already in the price) divided by the quantity, to the cent. Null when the line's price was not read.
 /// <c>ItemId</c> is the Item its Receipt name was remembered for at the proposed Store's Chain (or at the Store when
 /// it has no Chain): auto-matched, and the user can still change or skip it. Null when nothing is remembered.
 /// <c>Basis</c> is what the price was per when that Receipt name was last confirmed (per kg for a weighed line);
@@ -33,6 +34,16 @@ public sealed record MatchedLine(int Line, int ItemId, decimal Price, PriceBasis
 
 /// <summary>What the user confirms: the Store, the date, the total with taxes, and the lines matched (the rest are skipped).</summary>
 public sealed record ReceiptConfirmation(int StoreId, DateOnly? Date, decimal? Total, IReadOnlyList<MatchedLine> Lines);
+
+/// <summary>
+/// Whether a receipt's line prices already include its discount and member-price adjustments (the adjustment lines
+/// only show the saving) or are the regular prices that the adjustments are subtracted from.
+/// </summary>
+public enum AdjustmentStyle
+{
+    InPrices,
+    Subtracted,
+}
 
 /// <summary>
 /// Turns one account's read receipt into a Trip. Proposing saves nothing; confirming is one write: the Trip, a
@@ -63,13 +74,16 @@ public sealed class ReceiptConfirmationService(
         var proposed = ProposeStore(parsed.Store.Name, stores, chains, receipt.ProposedStoreId);
         var scope = stores.FirstOrDefault(s => s.Id == (chosenStoreId ?? proposed));
         var remembered = scope is null ? [] : await RememberedAsync(db, accountId, scope, ct);
+        var style = AdjustmentStyleOf(parsed);
         return new ReceiptProposal(
             proposed,
             parsed.Date,
+            parsed.Subtotal,
             parsed.Total,
+            ReceiptAddUp.Of(parsed, style),
             parsed.Lines.Select(l => remembered.TryGetValue(ReceiptName.Normalize(l.Text), out var name)
-                ? new ProposedLine(l.Text, l.Quantity, PaidPerUnit(l), name.ItemId, name.Basis)
-                : new ProposedLine(l.Text, l.Quantity, PaidPerUnit(l))).ToList());
+                ? new ProposedLine(l.Text, l.Quantity, PaidPerUnit(l, style), name.ItemId, name.Basis)
+                : new ProposedLine(l.Text, l.Quantity, PaidPerUnit(l, style))).ToList());
     }
 
     /// <summary>
@@ -112,11 +126,32 @@ public sealed class ReceiptConfirmationService(
     /// <summary>A discount or member-price adjustment is money off, whatever sign the reader gave it.</summary>
     private static decimal MoneyOff(ReceiptAdjustment? adjustment) => adjustment is null ? 0m : -Math.Abs(adjustment.Amount);
 
-    private static decimal? PaidPerUnit(ReceiptLine line)
+    /// <summary>
+    /// How a receipt prints its discount and member-price adjustments, worked out from its own numbers. When the line
+    /// prices alone add up to the subtotal (within a cent per line) the adjustments are <see cref="AdjustmentStyle.InPrices"/>,
+    /// as IGA prints them (checked first, so it wins when both readings match); when the prices less the adjustments
+    /// match, they are <see cref="AdjustmentStyle.Subtracted"/>. When neither matches (a dropped line), the style is
+    /// <see cref="AdjustmentStyle.InPrices"/> if the prices alone are strictly nearer the subtotal; a tie keeps
+    /// <see cref="AdjustmentStyle.Subtracted"/>. With no subtotal
+    /// read, <see cref="AdjustmentStyle.Subtracted"/>. Pricing and the lines add-up check both use this one decision.
+    /// </summary>
+    public static AdjustmentStyle AdjustmentStyleOf(ParsedReceipt receipt)
+    {
+        if (receipt.Subtotal is not { } subtotal) return AdjustmentStyle.Subtracted;
+        var tolerance = ReceiptAddUp.LinesTolerance(receipt);
+        var inPrices = Math.Abs(ReceiptAddUp.PricesTotal(receipt) - subtotal);
+        var subtracted = Math.Abs(ReceiptAddUp.SubtractedTotal(receipt) - subtotal);
+        if (inPrices <= tolerance) return AdjustmentStyle.InPrices;
+        if (subtracted <= tolerance) return AdjustmentStyle.Subtracted;
+        return inPrices < subtracted ? AdjustmentStyle.InPrices : AdjustmentStyle.Subtracted;
+    }
+
+    private static decimal? PaidPerUnit(ReceiptLine line, AdjustmentStyle style)
     {
         if (line.Price is not { } price) return null;
         var quantity = line.Quantity is { } q && q > 0 ? q : 1m;
-        var paid = Math.Round((price + MoneyOff(line.Adjustment)) / quantity, 2, MidpointRounding.AwayFromZero);
+        var charged = style == AdjustmentStyle.Subtracted ? price + MoneyOff(line.Adjustment) : price;
+        var paid = Math.Round(charged / quantity, 2, MidpointRounding.AwayFromZero);
         return paid > 0 ? paid : null;
     }
 

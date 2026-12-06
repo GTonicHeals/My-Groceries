@@ -135,6 +135,7 @@ builder.Services.AddHttpClient<MyGroceries.Features.BarcodeLookup.Services.IBarc
 // is turned off and the rest of the app works. The API tests replace IReceiptReader with a fake.
 var ollama = builder.Configuration.GetSection(OllamaOptions.SectionName).Get<OllamaOptions>() ?? new();
 var ollamaUri = ollama.IsConfigured ? OllamaOptions.BaseUri(ollama.Url!) : null;
+if (ollama.IsConfigured) ollama.EnsureValid();
 builder.Services.Configure<OllamaOptions>(builder.Configuration.GetSection(OllamaOptions.SectionName));
 builder.Services.Configure<ReceiptOptions>(builder.Configuration.GetSection(ReceiptOptions.SectionName));
 builder.Services.AddHttpClient<IReceiptReader, OllamaReceiptReader>(c =>

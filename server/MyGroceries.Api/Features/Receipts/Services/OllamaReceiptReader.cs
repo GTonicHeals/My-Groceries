@@ -8,24 +8,39 @@ using MyGroceries.Features.Receipts.Domain;
 namespace MyGroceries.Features.Receipts.Services;
 
 /// <summary>
-/// The v1 Receipt reader: a local Ollama vision model (<c>Ollama:Url</c>, <c>Ollama:Model</c>), asked through
+/// The v1 Receipt reader: a local Ollama vision model (<c>Ollama:Url</c>, <c>Ollama:Model</c>, <c>Ollama:ContextLength</c>), asked through
 /// <c>/api/chat</c> for JSON that follows <see cref="Schema"/>, with the photo as base64. A thin typed HttpClient
-/// (registered in Program.cs, no timeout of its own: the worker's read timeout cancels it). No automated test: it is
-/// checked by hand against a real model. Never logs what is on the receipt, only statuses and error types.
+/// (registered in Program.cs, no timeout of its own: the worker's read timeout cancels it). Tested at its HTTP
+/// boundary (a stub handler standing in for Ollama); the model itself is checked by hand. Never logs what is on the receipt, only statuses and error types.
 /// </summary>
 public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions> options, ILogger<OllamaReceiptReader> logger) : IReceiptReader
 {
     private const string Instructions = """
-        You read grocery store receipts. Copy what is printed; do not guess or invent anything.
-        - store: the store's name and street address from the header (null when not printed).
-        - date: the purchase date as YYYY-MM-DD (null when not printed).
-        - lines: every purchased item line, top to bottom, with its text exactly as printed, the quantity bought
-          (a weight such as 1.234 for items sold by weight, otherwise the count, 1 when not printed) and the price
-          charged for the line.
-        - adjustment: a discount, coupon or member-price line printed right under an item belongs to that item:
-          kind "discount" or "memberPrice", its text, and its amount (negative for money off). Never list it as a line.
-        - subtotal, taxes (each tax line's name and amount) and total, as printed.
-        Numbers are plain decimals with a dot, without currency symbols.
+        You read grocery store receipts, in French or English. Copy what is printed; do not guess or invent anything.
+        Use null for anything not printed. Numbers are plain decimals with a dot ("12,49" becomes 12.49), without currency symbols.
+
+        Header
+        - store.name: the store and its branch from the header, including a welcome line: "BIENVENUE CHEZ COOP IGA EXTRA CARAQUET"
+          is the name "COOP IGA EXTRA CARAQUET", not just "IGA". "WELCOME TO ..." works the same way.
+        - store.address: the street address, city and postal code printed under the name, when printed.
+        - date: the purchase date as YYYY-MM-DD.
+
+        lines: one entry for every purchased item, top to bottom, with its text exactly as printed.
+        - List a line once for every time it is printed, even when it is identical to the line before. Never merge or drop repeats.
+        - quantity: a weight such as 1.234 for items sold by weight, otherwise the count; 1 when not printed.
+        - price: the price printed for the line.
+        - Skip anything that is not a purchase: section headings ("EPICERIE", "PRODUITS LAITIERS"), loyalty points ("POINTS OBTENUS"),
+          payment method and amount tendered, card or member numbers, change, and the item count line.
+
+        adjustment: a rebate, discount, coupon or member-price line ("RABAIS SUR LE PRIX COURANT", "COUPON", "PRIX MEMBRE").
+        - Attach it to the line printed directly above it (the item it follows), never to the item below, and never list it as a line of its own.
+        - kind is "discount" or "memberPrice"; text is the line as printed; amount is the saving printed, negative for money off.
+          Do not work out whether the line's price already has it taken off.
+
+        Totals
+        - subtotal: the "SOUS-TOTAL" / "Subtotal" amount. total: the final amount due, "TOTAL" / "Total".
+        - taxes: one entry per tax line ("Taxe", "TPS", "TVQ", "TVH", "GST", "HST", "QST") with its name and amount.
+        - itemCount: the number of articles printed on the receipt, such as "Nombre d'articles 10" or "Items 10".
         """;
 
     /// <summary>The JSON schema Ollama's structured output must follow.</summary>
@@ -52,7 +67,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
                     "properties": {
                       "kind": { "type": "string", "enum": ["discount", "memberPrice"] },
                       "text": { "type": ["string", "null"] },
-                      "amount": { "type": "number" }
+                      "amount": { "type": "number", "description": "the saving printed on the line, negative for money off; do not decide whether it was already taken off" }
                     },
                     "required": ["kind", "text", "amount"]
                   }
@@ -69,9 +84,13 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
                 "required": ["name", "amount"]
               }
             },
-            "total": { "type": ["number", "null"] }
+            "total": { "type": ["number", "null"] },
+            "itemCount": {
+              "type": ["integer", "null"],
+              "description": "the number of articles printed on the receipt, such as 'Nombre d'articles 10', or null"
+            }
           },
-          "required": ["store", "date", "lines", "subtotal", "taxes", "total"]
+          "required": ["store", "date", "lines", "subtotal", "taxes", "total", "itemCount"]
         }
         """).RootElement;
 
@@ -90,7 +109,7 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             ],
             Stream: false,
             Format: Schema,
-            Options: new ChatOptions(Temperature: 0));
+            Options: new ChatOptions(Temperature: 0, NumCtx: options.Value.ContextLength));
 
         ChatResponse? response;
         try
@@ -113,6 +132,13 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             return ReceiptReading.Failed(ReceiptReadFailure.ReaderUnavailable, "Ollama's answer was not JSON");
         }
 
+        // Ollama stops with "length" when the context is full: what it wrote is cut short, so it is not worth parsing.
+        if (response?.DoneReason == "length")
+        {
+            logger.LogWarning("Ollama cut a receipt read off at the context length ({ContextLength} tokens).", options.Value.ContextLength);
+            return ReceiptReading.Failed(ReceiptReadFailure.ReaderUnavailable,
+                $"Ollama's answer was cut off at its context length; raise Ollama:ContextLength (now {options.Value.ContextLength})");
+        }
         if (response?.Message?.Content is not { Length: > 0 } content)
             return ReceiptReading.Failed(ReceiptReadFailure.Unreadable, "the model answered nothing");
         ModelReceipt? read;
@@ -146,8 +172,12 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
             ? d
             : null;
         return new ParsedReceipt(
-            new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total);
+            new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total, WholeCount(read.ItemCount));
     }
+
+    /// <summary>The printed item count when it is a whole, non-negative, int-sized number; anything else is ignored, not fatal.</summary>
+    private static int? WholeCount(decimal? count) =>
+        count is { } c && c >= 0 && c <= int.MaxValue && c == decimal.Truncate(c) ? (int)c : null;
 
     private static ReceiptAdjustment? ToAdjustment(ModelAdjustment? a) =>
         a?.Amount is { } amount
@@ -165,14 +195,16 @@ public sealed class OllamaReceiptReader(HttpClient http, IOptions<OllamaOptions>
     private sealed record ChatMessage(
         string Role, string Content, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? Images);
 
-    private sealed record ChatOptions(double Temperature);
+    private sealed record ChatOptions(
+        double Temperature, [property: JsonPropertyName("num_ctx")] int NumCtx);
 
-    private sealed record ChatResponse(ChatResponseMessage? Message);
+    private sealed record ChatResponse(
+        ChatResponseMessage? Message, [property: JsonPropertyName("done_reason")] string? DoneReason);
 
     private sealed record ChatResponseMessage(string? Content);
 
     private sealed record ModelReceipt(
-        ModelStore? Store, string? Date, List<ModelLine>? Lines, decimal? Subtotal, List<ModelTax>? Taxes, decimal? Total);
+        ModelStore? Store, string? Date, List<ModelLine>? Lines, decimal? Subtotal, List<ModelTax>? Taxes, decimal? Total, decimal? ItemCount);
 
     private sealed record ModelStore(string? Name, string? Address);
 

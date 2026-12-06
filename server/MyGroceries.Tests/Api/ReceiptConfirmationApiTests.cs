@@ -164,6 +164,339 @@ public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IC
         lines[3].GetProperty("price").ValueKind.Should().Be(JsonValueKind.Null);
     }
 
+    private static ReceiptLine Plain(string text, decimal price, decimal? rebate = null) =>
+        new(text, 1m, price, rebate is { } r ? new ReceiptAdjustment(ReceiptAdjustmentKind.Discount, "RABAIS SUR LE PRIX COURANT", -r) : null);
+
+    private static ParsedReceipt WithLines(decimal? subtotal, params ReceiptLine[] lines) =>
+        MaxiReceipt() with { Lines = lines, Subtotal = subtotal };
+
+    /// <summary>IGA prints each line at the price already paid, then a rebate line that only shows the saving.</summary>
+    private static ParsedReceipt IgaReceipt() => new(
+        new ReceiptStoreHeader("IGA", null),
+        new DateOnly(2026, 12, 5),
+        [
+            Plain("SAUCE TOMATE", 5.49m, 0.80m),
+            Plain("FROMAGE", 5.49m),
+            .. Enumerable.Range(0, 4).Select(i => Plain($"PRODUIT A{i}", 4.99m, 1.30m)),
+            .. Enumerable.Range(0, 4).Select(i => Plain($"PRODUIT B{i}", 4.99m, 0.30m)),
+        ],
+        50.90m,
+        [new ReceiptTax("TPS", 0.00m)],
+        50.90m);
+
+    private async Task<List<decimal?>> ProposedPricesAsync(ParsedReceipt parsed)
+    {
+        var client = await Host.SignedInClientAsync();
+        return (await ProposalAsync(client, await ReadReceiptAsync(Host, client, parsed))).GetProperty("lines").EnumerateArray()
+        .Select(l => l.GetProperty("price").ValueKind == JsonValueKind.Null ? (decimal?)null : l.GetProperty("price").GetDecimal()).ToList();
+    }
+
+    [Fact]
+    public async Task Rebates_already_in_the_printed_prices_are_not_subtracted_again()
+    {
+        var prices = await ProposedPricesAsync(IgaReceipt());
+
+        prices.Should().Equal([5.49m, 5.49m, .. Enumerable.Repeat(4.99m, 8)]);
+    }
+
+    [Fact]
+    public async Task Confirming_a_receipt_with_rebates_in_its_prices_saves_the_printed_prices_as_Specials()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (sauceProduct, sauce, store) = await SightingApiTests.SetUpAsync(client);
+        var (productProduct, produce) = await BananasAsync(client);
+        var receipt = await ReadReceiptAsync(Host, client, IgaReceipt());
+
+        await ConfirmedAsync(client, receipt, store, [Line(0, sauce, 5.49m), Line(2, produce, 4.99m, "Kg")]);
+
+        var sauceSighting = (await HistoryAsync(client, sauceProduct)).EnumerateArray().Single();
+        sauceSighting.GetProperty("price").GetDecimal().Should().Be(5.49m);
+        sauceSighting.GetProperty("isSpecial").GetBoolean().Should().BeTrue();
+        var produceSighting = (await HistoryAsync(client, productProduct)).EnumerateArray().Single();
+        produceSighting.GetProperty("price").GetDecimal().Should().Be(4.99m);
+        produceSighting.GetProperty("isSpecial").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_receipt_that_prints_regular_prices_and_subtracts_its_rebates_still_proposes_price_minus_rebate()
+    {
+        // 5.49 + 3.00 = 8.49; less the 1.00 rebate = 7.49, the subtotal.
+        var prices = await ProposedPricesAsync(WithLines(7.49m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)));
+
+        prices.Should().Equal(4.49m, 3.00m);
+    }
+
+    [Fact]
+    public async Task When_the_line_prices_alone_match_the_subtotal_the_rebates_are_in_them_even_if_subtracting_would_match_too()
+    {
+        // 0.00 rebate: both readings give 8.00; the prices alone are checked first.
+        var prices = await ProposedPricesAsync(WithLines(8.00m, Plain("SAUCE", 5.00m, 0.00m), Plain("PAIN", 3.00m)));
+
+        prices.Should().Equal(5.00m, 3.00m);
+    }
+
+    [Fact]
+    public async Task Rebates_are_subtracted_when_there_is_no_subtotal()
+    {
+        (await ProposedPricesAsync(WithLines(null, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(4.49m, 3.00m);
+    }
+
+    [Fact]
+    public async Task When_neither_reading_matches_the_subtotal_the_rebates_follow_the_reading_nearer_to_it()
+    {
+        // Prices alone 8.49, less the rebate 7.49: against 20.00 the prices are nearer, so the rebate is taken as in them.
+        (await ProposedPricesAsync(WithLines(20.00m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(5.49m, 3.00m);
+        // Against 6.00 the prices less the rebate are nearer.
+        (await ProposedPricesAsync(WithLines(6.00m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)))).Should().Equal(4.49m, 3.00m);
+    }
+
+    [Fact]
+    public async Task A_subtracted_style_receipt_with_a_dropped_line_still_proposes_price_minus_rebate()
+    {
+        // Regular prices then rebates, with a line the reader dropped: the subtotal 8.00 matches neither reading.
+        var parsed = WithLines(8.00m, Plain("SAUCE", 5.49m, 2.00m), Plain("PAIN", 3.00m), Plain("RIZ", 1.00m, 0.50m));
+        var proposal = await ProposedAsync(parsed);
+
+        // Prices 9.49, less rebates 6.99: 6.99 is 1.01 off 8.00, 9.49 is 1.49 off, so the rebates are subtracted.
+        (await ProposedPricesAsync(parsed)).Should().Equal(3.49m, 3.00m, 0.50m);
+        Check(proposal, "lines")!.Value.GetProperty("counted").GetDecimal().Should().Be(6.99m);
+    }
+
+    [Fact]
+    public async Task A_subtotal_within_one_cent_per_line_still_matches()
+    {
+        // Two lines sum to 8.49; 8.51 is two cents off.
+        var prices = await ProposedPricesAsync(WithLines(8.51m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)));
+
+        prices.Should().Equal(5.49m, 3.00m);
+    }
+
+    // ---- Does the reading add up? ----
+
+    private async Task<JsonElement> ProposedAsync(ParsedReceipt parsed)
+    {
+        var client = await Host.SignedInClientAsync();
+        return await ProposalAsync(client, await ReadReceiptAsync(Host, client, parsed));
+    }
+
+    private static JsonElement? Check(JsonElement proposal, string name) =>
+        proposal.GetProperty("addUp").GetProperty(name) is { ValueKind: not JsonValueKind.Null } check ? check : null;
+
+    private static bool? AddsUp(JsonElement proposal) =>
+        proposal.GetProperty("addUp").GetProperty("addsUp") is { ValueKind: not JsonValueKind.Null } v ? v.GetBoolean() : null;
+
+    private static ParsedReceipt WithTotals(decimal? subtotal, decimal? total, params ReceiptTax[] taxes) =>
+        MaxiReceipt() with { Lines = [Plain("SAUCE", 5.00m), Plain("PAIN", 3.00m)], Subtotal = subtotal, Taxes = taxes, Total = total };
+
+    [Fact]
+    public async Task The_proposal_carries_the_printed_subtotal_and_total()
+    {
+        var proposal = await ProposedAsync(IgaReceipt());
+
+        proposal.GetProperty("subtotal").GetDecimal().Should().Be(50.90m);
+        proposal.GetProperty("total").GetDecimal().Should().Be(50.90m);
+    }
+
+    [Fact]
+    public async Task The_IGA_receipt_with_all_ten_lines_adds_up()
+    {
+        var proposal = await ProposedAsync(IgaReceipt());
+
+        var lines = Check(proposal, "lines")!.Value;
+        lines.GetProperty("counted").GetDecimal().Should().Be(50.90m);
+        lines.GetProperty("printed").GetDecimal().Should().Be(50.90m);
+        lines.GetProperty("difference").GetDecimal().Should().Be(0m);
+        lines.GetProperty("matches").GetBoolean().Should().BeTrue();
+        AddsUp(proposal).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_IGA_receipt_missing_the_CLAS_SCE_TOM_BASILIC_line_reports_the_lines_against_the_subtotal()
+    {
+        // The reader dropped one 4.99 line (the CLAS SCE TOM BASILIC): nine lines are left.
+        var iga = IgaReceipt();
+        var proposal = await ProposedAsync(iga with { Lines = [.. iga.Lines.Take(9)] });
+
+        var lines = Check(proposal, "lines")!.Value;
+        lines.GetProperty("counted").GetDecimal().Should().Be(45.91m);
+        lines.GetProperty("printed").GetDecimal().Should().Be(50.90m);
+        lines.GetProperty("difference").GetDecimal().Should().Be(-4.99m);
+        lines.GetProperty("matches").GetBoolean().Should().BeFalse();
+        AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_IGA_receipt_missing_a_line_proposes_every_line_at_its_printed_price()
+    {
+        var iga = IgaReceipt();
+        var parsed = iga with { Lines = [.. iga.Lines.Take(9)] };
+
+        (await ProposedPricesAsync(parsed)).Should().Equal([5.49m, 5.49m, .. Enumerable.Repeat(4.99m, 7)]);
+        var lines = Check(await ProposedAsync(parsed), "lines")!.Value;
+        lines.GetProperty("counted").GetDecimal().Should().Be(45.91m);
+        lines.GetProperty("printed").GetDecimal().Should().Be(50.90m);
+    }
+
+    // ---- Articles vs. the printed item count ----
+
+    [Fact]
+    public async Task The_IGA_receipt_with_item_count_10_and_all_ten_lines_passes_the_count_check()
+    {
+        var proposal = await ProposedAsync(IgaReceipt() with { ItemCount = 10 });
+
+        var count = Check(proposal, "count")!.Value;
+        count.GetProperty("counted").GetDecimal().Should().Be(10m);
+        count.GetProperty("printed").GetDecimal().Should().Be(10m);
+        count.GetProperty("matches").GetBoolean().Should().BeTrue();
+        AddsUp(proposal).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task The_IGA_receipt_with_item_count_10_and_nine_lines_reports_10_printed_9_read()
+    {
+        var iga = IgaReceipt();
+        var proposal = await ProposedAsync(iga with { ItemCount = 10, Lines = [.. iga.Lines.Take(9)] });
+
+        var count = Check(proposal, "count")!.Value;
+        count.GetProperty("counted").GetDecimal().Should().Be(9m);
+        count.GetProperty("printed").GetDecimal().Should().Be(10m);
+        count.GetProperty("matches").GetBoolean().Should().BeFalse();
+        AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task The_count_catches_a_dropped_line_even_when_the_prices_balance()
+    {
+        // Two lines read, three articles printed: the prices still match the subtotal, but the count does not.
+        var proposal = await ProposedAsync(WithTotals(8.00m, null) with { ItemCount = 3 });
+
+        Check(proposal, "lines")!.Value.GetProperty("matches").GetBoolean().Should().BeTrue();
+        Check(proposal, "count")!.Value.GetProperty("matches").GetBoolean().Should().BeFalse();
+        AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_weighed_line_counts_as_one_article_and_a_whole_quantity_as_its_count()
+    {
+        // 1 weighed (1.234 kg) + 3 of a kind + 1 with no quantity read = 5 articles.
+        var parsed = WithLines(null,
+            new ReceiptLine("BANANES", 1.234m, 1.80m, null),
+            new ReceiptLine("YOGOURT", 3m, 6.00m, null),
+            new ReceiptLine("PAIN", null, 3.00m, null)) with { Total = null, ItemCount = 5 };
+
+        var count = Check(await ProposedAsync(parsed), "count")!.Value;
+
+        count.GetProperty("counted").GetDecimal().Should().Be(5m);
+        count.GetProperty("matches").GetBoolean().Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_receipt_that_prints_no_item_count_has_no_count_check()
+    {
+        var proposal = await ProposedAsync(IgaReceipt());
+
+        Check(proposal, "count").Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_receipt_read_before_the_item_count_existed_still_proposes_and_confirms()
+    {
+        var client = await Host.SignedInClientAsync();
+        var (_, sauce, store) = await SightingApiTests.SetUpAsync(client);
+        // Stored JSON from before this change has no itemCount.
+        var old = JsonSerializer.Deserialize<ParsedReceipt>("""
+            {"store":{"name":"IGA","address":null},"date":"2026-12-05","lines":[{"text":"SAUCE TOMATE","quantity":1,"price":5.49,"adjustment":null}],
+             "subtotal":5.49,"taxes":[],"total":5.49}
+            """, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        old.ItemCount.Should().BeNull();
+        var receipt = await ReadReceiptAsync(Host, client, old);
+
+        Check(await ProposalAsync(client, receipt), "count").Should().BeNull();
+        await ConfirmedAsync(client, receipt, store, [Line(0, sauce, 5.49m)]);
+    }
+
+    [Fact]
+    public async Task Lines_with_their_rebates_subtracted_are_checked_against_the_subtotal_that_way()
+    {
+        // 5.49 + 3.00 less the 1.00 rebate = 7.49, which is the subtotal.
+        var proposal = await ProposedAsync(WithLines(7.49m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)) with { Total = null });
+
+        Check(proposal, "lines")!.Value.GetProperty("counted").GetDecimal().Should().Be(7.49m);
+        AddsUp(proposal).Should().BeTrue();
+        // Neither reading matches 5.00: the closer one (7.49, rebate subtracted) is reported.
+        var off = await ProposedAsync(WithLines(5.00m, Plain("SAUCE", 5.49m, 1.00m), Plain("PAIN", 3.00m)) with { Total = null });
+        Check(off, "lines")!.Value.GetProperty("difference").GetDecimal().Should().Be(2.49m);
+    }
+
+    [Fact]
+    public async Task A_rounding_difference_of_a_cent_per_line_still_adds_up_and_more_does_not()
+    {
+        AddsUp(await ProposedAsync(WithTotals(8.02m, null))).Should().BeTrue();
+        var off = await ProposedAsync(WithTotals(8.03m, null));
+
+        AddsUp(off).Should().BeFalse();
+        Check(off, "lines")!.Value.GetProperty("difference").GetDecimal().Should().Be(-0.03m);
+    }
+
+    [Fact]
+    public async Task A_subtotal_plus_taxes_that_makes_the_total_adds_up_within_a_cent()
+    {
+        var proposal = await ProposedAsync(WithTotals(8.00m, 9.20m, new ReceiptTax("TPS", 0.40m), new ReceiptTax("TVQ", 0.80m)));
+
+        var total = Check(proposal, "total")!.Value;
+        total.GetProperty("counted").GetDecimal().Should().Be(9.20m);
+        total.GetProperty("matches").GetBoolean().Should().BeTrue();
+        AddsUp(await ProposedAsync(WithTotals(8.00m, 9.21m, new ReceiptTax("TPS", 0.40m), new ReceiptTax("TVQ", 0.80m)))).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_subtotal_plus_taxes_that_does_not_make_the_total_is_reported_with_its_difference()
+    {
+        var proposal = await ProposedAsync(WithTotals(8.00m, 10.00m, new ReceiptTax("TPS", 0.40m), new ReceiptTax("TVQ", 0.80m)));
+
+        var total = Check(proposal, "total")!.Value;
+        total.GetProperty("counted").GetDecimal().Should().Be(9.20m);
+        total.GetProperty("printed").GetDecimal().Should().Be(10.00m);
+        total.GetProperty("difference").GetDecimal().Should().Be(-0.80m);
+        total.GetProperty("matches").GetBoolean().Should().BeFalse();
+        Check(proposal, "lines")!.Value.GetProperty("matches").GetBoolean().Should().BeTrue();
+        AddsUp(proposal).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Without_a_subtotal_neither_check_is_made_and_without_a_total_only_the_lines_are()
+    {
+        var none = await ProposedAsync(WithTotals(null, 9.20m));
+        Check(none, "lines").Should().BeNull();
+        Check(none, "total").Should().BeNull();
+        AddsUp(none).Should().BeNull();
+
+        var noTotal = await ProposedAsync(WithTotals(8.00m, null));
+        Check(noTotal, "lines").Should().NotBeNull();
+        Check(noTotal, "total").Should().BeNull();
+        AddsUp(noTotal).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_receipt_read_before_taxes_were_kept_still_proposes_with_the_taxes_counted_as_nothing()
+    {
+        var proposal = await ProposedAsync(WithTotals(8.00m, 8.00m) with { Taxes = null! });
+
+        AddsUp(proposal).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Quantities_and_weighed_lines_divide_to_a_price_per_unit_whichever_style_the_receipt_prints()
+    {
+        var yogurt = new ReceiptLine("YOGOURT 4X100G", 3m, 7.47m, new ReceiptAdjustment(ReceiptAdjustmentKind.Discount, "RABAIS", -1.50m));
+        var bananas = new ReceiptLine("BANANES", 1.234m, 2.15m, null);
+
+        // Rebate in the prices: 7.47 + 2.15 = 9.62.
+        (await ProposedPricesAsync(WithLines(9.62m, yogurt, bananas))).Should().Equal(2.49m, 1.74m);
+        // Rebate subtracted: 9.62 - 1.50 = 8.12.
+        (await ProposedPricesAsync(WithLines(8.12m, yogurt, bananas))).Should().Equal(1.99m, 1.74m);
+    }
+
     [Fact]
     public async Task Only_a_read_receipt_has_a_proposal()
     {
