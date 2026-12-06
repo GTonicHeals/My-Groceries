@@ -1,6 +1,7 @@
 import { useState, type KeyboardEvent } from "react";
 import { useAddStore, useStores } from "../../api/stores";
 import { errorText } from "../../api/client";
+import { StoreFromGps } from "../location/StoreFromGps";
 import c from "../catalog/catalog.module.css";
 import s from "./sightings.module.css";
 
@@ -10,7 +11,7 @@ interface StorePickerProps {
   onChange(id: string): void;
 }
 
-/** Choose the Store from the account's list, or add one by name (which also chooses it). */
+/** Choose the Store from the account's list (preselected from GPS when possible), or add one by name (which also chooses it). */
 export function StorePicker({ value, onChange }: StorePickerProps) {
   const stores = useStores();
   const addStore = useAddStore();
@@ -44,6 +45,7 @@ export function StorePicker({ value, onChange }: StorePickerProps) {
           ))}
         </select>
       </label>
+      <StoreFromGps stores={stores.data} value={value} onChange={onChange} />
       <div className={s.addStore}>
         <input
           aria-label="New Store name"

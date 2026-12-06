@@ -15,7 +15,7 @@ public static partial class ApiEndpoints
         stores.MapPost("", (AddStoreRequest req, ClaimsPrincipal principal, StoreService storeService, CancellationToken ct) =>
             Managing(async () =>
             {
-                var store = await storeService.AddAsync(AccountId(principal), req.Name, ct);
+                var store = await storeService.AddAsync(AccountId(principal), req.Name, req.Latitude, req.Longitude, ct);
                 return Results.Created($"/api/stores/{store.Id}", StoreResponse.From(store));
             }));
 
@@ -23,6 +23,13 @@ public static partial class ApiEndpoints
         stores.MapPut("/{id:int}", (int id, EditStoreRequest req, ClaimsPrincipal principal, StoreService storeService, CancellationToken ct) =>
             Managing(async () =>
                 await storeService.UpdateAsync(AccountId(principal), id, req.Name, req.ChainId, ct) is { } store
+                    ? Results.Ok(StoreResponse.From(store))
+                    : Results.NotFound()));
+
+        // 404 for an unknown Store. Never automatic: the client offers it when the user picks a Store with no position.
+        stores.MapPut("/{id:int}/position", (int id, StorePositionRequest req, ClaimsPrincipal principal, StoreService storeService, CancellationToken ct) =>
+            Managing(async () =>
+                await storeService.SetPositionAsync(AccountId(principal), id, req.Latitude, req.Longitude, ct) is { } store
                     ? Results.Ok(StoreResponse.From(store))
                     : Results.NotFound()));
 

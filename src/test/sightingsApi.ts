@@ -81,11 +81,20 @@ export function sightingsApi({
     http.get("/api/stores", () => HttpResponse.json(stores)),
     http.post("/api/stores", async ({ request }) => {
       await record(request, "/stores");
-      const { name } = (await request.json()) as { name: string };
+      const { name, latitude, longitude } = (await request.json()) as { name: string; latitude?: number; longitude?: number };
       if (!name.trim()) return bad("Name is required.");
-      const store: Store = { id: nextStoreId++, name: name.trim(), latitude: null, longitude: null, chainId: null };
+      const store: Store = { id: nextStoreId++, name: name.trim(), latitude: latitude ?? null, longitude: longitude ?? null, chainId: null };
       stores.push(store);
       return HttpResponse.json(store, { status: 201 });
+    }),
+    http.put("/api/stores/:id/position", async ({ request, params }) => {
+      await record(request, `/stores/${params.id}/position`);
+      const store = stores.find((s) => s.id === Number(params.id));
+      if (!store) return new HttpResponse(null, { status: 404 });
+      const { latitude, longitude } = (await request.json()) as { latitude: number; longitude: number };
+      store.latitude = latitude;
+      store.longitude = longitude;
+      return HttpResponse.json(store);
     }),
     http.get("/api/products/:id/sightings", ({ params }) => {
       const product = products.find((p) => p.id === Number(params.id));

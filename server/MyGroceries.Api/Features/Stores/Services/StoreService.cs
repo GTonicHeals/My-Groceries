@@ -22,10 +22,12 @@ public sealed class StoreService(IDbContextFactory<AppDbContext> dbFactory)
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Id).ToList();
     }
 
-    /// <summary>Adds a Store by name, with no position and no Chain.</summary>
-    public async Task<Store> AddAsync(string accountId, string? name, CancellationToken ct = default)
+    /// <summary>Adds a Store by name, with no Chain, and with a position when one is given (both coordinates or neither).</summary>
+    public async Task<Store> AddAsync(string accountId, string? name, double? latitude = null, double? longitude = null, CancellationToken ct = default)
     {
-        var store = new Store { AccountId = accountId, Name = ValidName(name) };
+        var trimmed = ValidName(name);
+        var position = ValidPosition(latitude, longitude, required: false);
+        var store = new Store { AccountId = accountId, Name = trimmed, Latitude = position?.Lat, Longitude = position?.Lng };
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         db.Stores.Add(store);
         await db.SaveChangesAsync(ct);
@@ -49,6 +51,19 @@ public sealed class StoreService(IDbContextFactory<AppDbContext> dbFactory)
         return store;
     }
 
+    /// <summary>Sets where a Store is. Null when it is not the account's.</summary>
+    public async Task<Store?> SetPositionAsync(string accountId, int id, double? latitude, double? longitude, CancellationToken ct = default)
+    {
+        var position = ValidPosition(latitude, longitude, required: true)!.Value;
+        await using var db = await dbFactory.CreateDbContextAsync(ct);
+        var store = await db.Stores.OwnedBy(accountId).FirstOrDefaultAsync(s => s.Id == id, ct);
+        if (store is null) return null;
+        store.Latitude = position.Lat;
+        store.Longitude = position.Lng;
+        await db.SaveChangesAsync(ct);
+        return store;
+    }
+
     /// <summary>
     /// Removes a Store, unless it has Sightings (409), so a Verdict's "seen cheapest at" never names a missing Store.
     /// False when it is not the account's.
@@ -65,6 +80,17 @@ public sealed class StoreService(IDbContextFactory<AppDbContext> dbFactory)
         db.Stores.Remove(store);
         await db.SaveChangesAsync(ct);
         return true;
+    }
+
+    private static (double Lat, double Lng)? ValidPosition(double? latitude, double? longitude, bool required)
+    {
+        if (latitude is null && longitude is null)
+            return required ? throw new StoreException("Latitude and longitude are required.") : null;
+        if (latitude is not { } lat || longitude is not { } lng)
+            throw new StoreException("Give both latitude and longitude, or neither.");
+        if (!double.IsFinite(lat) || lat is < -90 or > 90) throw new StoreException("Latitude must be between -90 and 90.");
+        if (!double.IsFinite(lng) || lng is < -180 or > 180) throw new StoreException("Longitude must be between -180 and 180.");
+        return (lat, lng);
     }
 
     private static string ValidName(string? name)

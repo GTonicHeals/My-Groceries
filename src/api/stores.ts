@@ -66,3 +66,29 @@ export function useDeleteChain() {
     onSuccess: () => Promise.all([queryClient.invalidateQueries({ queryKey: CHAINS }), queryClient.invalidateQueries({ queryKey: STORES })]),
   });
 }
+
+/** A position to save with a Store. The only place the user's position is ever sent. */
+export interface StorePosition {
+  latitude: number;
+  longitude: number;
+}
+
+/** Adds a Store at a position (the user is standing in it), so it is recognised next time. */
+export function useAddStoreAt() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { name: string } & StorePosition) =>
+      api<Store>("/stores", { method: "POST", body: { name: v.name, latitude: v.latitude, longitude: v.longitude } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: STORES }),
+  });
+}
+
+/** Sets where an existing Store is. */
+export function useSetStorePosition() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { id: number } & StorePosition) =>
+      api<Store>(`/stores/${v.id}/position`, { method: "PUT", body: { latitude: v.latitude, longitude: v.longitude } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: STORES }),
+  });
+}
