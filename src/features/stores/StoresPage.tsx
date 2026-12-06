@@ -64,7 +64,9 @@ export function StoresPage() {
       ) : (
         <ul className={c.list} aria-label="Stores">
           {stores.data?.map((store) => (
-            <StoreRow key={store.id} store={store} chains={chains.data ?? []} />
+            // Keyed on the server's values so the row's edit state restarts when the Store changes under it
+            // (for example its Chain was removed), instead of keeping a stale Chain id.
+            <StoreRow key={`${store.id}:${store.name}:${store.chainId}`} store={store} chains={chains.data ?? []} />
           ))}
         </ul>
       )}

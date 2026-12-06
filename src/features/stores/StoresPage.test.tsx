@@ -147,5 +147,8 @@ describe("Managing Chains", () => {
     expect(screen.queryByLabelText("Chain name IGA")).not.toBeInTheDocument();
     expect(await screen.findByLabelText("Chain of IGA Plateau")).toHaveValue("");
     expect(screen.getByLabelText("Name of IGA Plateau")).toBeInTheDocument();
+    // The row follows the Store: nothing to save, so the dead Chain id is never sent.
+    expect(screen.getByRole("button", { name: "Save IGA Plateau" })).toBeDisabled();
+    expect(api.requests.filter((r) => r.method === "PUT" && r.path.startsWith("/stores"))).toEqual([]);
   });
 });
