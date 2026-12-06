@@ -33,6 +33,8 @@ public static partial class QuantityParser
         if (!m.Success) return null;
         var unit = Whitespace().Replace(m.Groups["unit"].Value.Replace(".", ""), " ");
         if (!Units.TryGetValue(unit, out var u)) return null;
+        // "1,000 g" may be a thousand grams or one: a comma before exactly three digits is left for the user.
+        if (ThousandsOrDecimal().IsMatch(m.Groups["amount"].Value)) return null;
         var amount = double.Parse(m.Groups["amount"].Value.Replace(',', '.'), CultureInfo.InvariantCulture);
         var size = Math.Round(amount * u.ToBase, 6);
         return size > 0 ? new ParsedSize(size, u.Measure) : null;
@@ -40,6 +42,9 @@ public static partial class QuantityParser
 
     [GeneratedRegex(@"^\s*(?<amount>\d+(?:[.,]\d+)?)\s*(?<unit>fl\.?\s*oz|[a-z]+)\.?\s*$", RegexOptions.IgnoreCase)]
     private static partial Regex Quantity();
+
+    [GeneratedRegex(@"^\d{1,3},\d{3}$")]
+    private static partial Regex ThousandsOrDecimal();
 
     [GeneratedRegex(@"\s+")]
     private static partial Regex Whitespace();

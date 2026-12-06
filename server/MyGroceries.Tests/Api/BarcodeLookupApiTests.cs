@@ -59,6 +59,8 @@ public sealed class BarcodeLookupApiTests(ApiTestHostFixture fixture) : IClassFi
     [InlineData("8000000000141", "0 g")]
     [InlineData("8000000000158", "")]
     [InlineData("8000000000165", null)]
+    [InlineData("8000000000172", "1,000 g")]   // a thousands separator or a decimal comma: ambiguous
+    [InlineData("8000000000189", "2,500 ml")]
     public async Task A_quantity_that_is_not_one_number_and_unit_stays_text_with_no_size(string barcode, string? quantity)
     {
         var s = await SuggestionAsync(barcode, quantity);
