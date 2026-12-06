@@ -61,4 +61,16 @@ describe("Record a price for an Item sold differently from its Product", () => {
 
     expect(within(screen.getByLabelText("Price per")).getByRole("option", { name: "kg" })).toBeInTheDocument();
   });
+
+  it("gives a Verdict and no hint for a per-kg tag on an Item sold each with no conversion", async () => {
+    setUp(null);
+    await chooseTheBunch();
+
+    await userEvent.selectOptions(screen.getByLabelText("Price per"), "kg");
+    await enterPrice("2");
+
+    expect(await screen.findByRole("region", { name: "Verdict" })).toHaveTextContent("Unit price $2.00 / kg");
+    expect(screen.queryByText(/No Verdict/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add its conversion" })).not.toBeInTheDocument();
+  });
 });

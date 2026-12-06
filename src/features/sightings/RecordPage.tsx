@@ -10,7 +10,7 @@ import { ConfirmDialog } from "../../ui/ConfirmDialog";
 import c from "../catalog/catalog.module.css";
 import { Link } from "react-router";
 import { VerdictNote } from "../verdict/VerdictNote";
-import { needsConversion } from "../verdict/unitPrice";
+import { deriveUnitPrice, needsConversion } from "../verdict/unitPrice";
 import { isImplausible } from "../verdict/verdict";
 import v from "../verdict/verdict.module.css";
 import { StorePicker } from "./StorePicker";
@@ -51,7 +51,18 @@ export function RecordPage() {
   // The Verdict is for the price being entered, against saved history only.
   const parsed = parseTag(tag);
   const unitPrice = chosen ? unitPriceOf(tag, chosen.item, chosen.product.measure) : null;
-  const missingConversion = chosen ? needsConversion(chosen.item, chosen.product.measure) : false;
+  // Only a tag that cannot be priced without the conversion is affected: a per-kg tag on an Item sold each is not.
+  const missingConversion =
+    chosen !== null &&
+    needsConversion(chosen.item, chosen.product.measure) &&
+    deriveUnitPrice({
+      price: 1,
+      packageSize: chosen.item.packageSize,
+      productMeasure: chosen.product.measure,
+      soldAs: chosen.item.soldAs,
+      conversion: chosen.item.conversion,
+      basis: parsed.ok ? parsed.input.basis : tag.basis,
+    }) === null;
   const choose = (next: Chosen | null) => {
     setChosen(next);
     // A per-weight price only fits a Product counted in that weight or volume.
