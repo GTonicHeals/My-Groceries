@@ -57,11 +57,13 @@ public static class ReceiptAddUp
     }
 
     /// <summary>
-    /// The articles the lines come to: a line's quantity when it is a whole count, 1 for a weighed line (a quantity
-    /// that is not whole, such as 1.234 kg) and 1 when no quantity was read.
+    /// The articles the lines come to. A line carries no weighed flag or unit, so a non-whole quantity (such as
+    /// 1.234 kg) is taken as weighed and counts 1. A whole-number quantity counts as that many articles, so a weight
+    /// that prints whole (2.000 kg) counts as 2: the count check can then be wrong for such a line. A missing quantity,
+    /// or one below 1, counts 1.
     /// </summary>
     public static int ArticlesRead(ParsedReceipt receipt) =>
-        receipt.Lines.Sum(l => l.Quantity is { } q && q >= 1 && q == decimal.Truncate(q) ? (int)q : 1);
+        receipt.Lines.Sum(l => l.Quantity is { } q && q >= 1 && q == decimal.Truncate(q) ? (int)Math.Min(q, 10_000m) : 1);
 
     /// <summary>
     /// What the lines come to. When the receipt prints its adjustments in the prices, the prices; otherwise the prices

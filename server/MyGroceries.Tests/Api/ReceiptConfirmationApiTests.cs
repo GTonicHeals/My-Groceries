@@ -335,7 +335,7 @@ public sealed class ReceiptConfirmationApiTests(ApiTestHostFixture fixture) : IC
     [Fact]
     public async Task The_count_catches_a_dropped_line_even_when_the_prices_balance()
     {
-        // Nine lines at the right total (a 10th line of 0.00 dropped): prices still match the subtotal.
+        // Two lines read, three articles printed: the prices still match the subtotal, but the count does not.
         var proposal = await ProposedAsync(WithTotals(8.00m, null) with { ItemCount = 3 });
 
         Check(proposal, "lines")!.Value.GetProperty("matches").GetBoolean().Should().BeTrue();
