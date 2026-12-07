@@ -8,9 +8,10 @@ Header
 - date: the purchase date exactly as printed, with its separators; do not reorder or reformat it.
 
 lines: one entry for every purchased item, top to bottom, with its text exactly as printed.
-- The lines end at the first SOUS-TOTAL / Subtotal / TOTAL row. Nothing printed from that row on is a line: not the totals, taxes, payment,
-  card, points or footer rows.
-- Above that row, skip department headings (often a number and a name, such as "21-NAME") and points rows ("Pts", "Offres en magasin").
+- The lines stop just before the first SOUS-TOTAL / Subtotal / TOTAL row. That row and everything printed after it is not a line:
+  not the totals, taxes, payment, card, points or footer rows.
+- Above that row, skip department headings (often a number and a name, such as "21-NAME"), points rows (any row with "Pts", "points"
+  or "Offres"), and purchase-limit notes ("lmt"). A points row is never a line and never an adjustment.
 - List a line once for every time it is printed, even when it is identical to the line before. Never merge or drop repeats.
 - A printed item code (a long number before or after the name, or a number in parentheses) is part of the text. It is never the quantity.
 - An item may print its name on two rows (for example in two languages), then a detail row. All of that is ONE line.
@@ -31,5 +32,5 @@ directly under that item, and that line is a money amount saved on that item.
 Totals
 - subtotal: the "SOUS-TOTAL" / "Subtotal" amount. total: the amount charged, "TOTAL" / "Total".
 - taxes: one entry for each tax line actually printed with an amount ("Taxe", "TPS", "TVQ", "TVH", "GST", "HST", "QST"), with its name and amount.
-  A tax line printed with 0,00 is still a printed tax line: keep it with amount 0. When no tax line is printed, leave taxes empty. Do not add a tax that is not printed.
+  A tax row printed right after the subtotal belongs in taxes, even when its amount is 0,00: keep it with amount 0. When no tax line is printed, leave taxes empty. Do not add a tax that is not printed.
 - itemCount: the number of articles printed on the receipt, such as "Nombre d'articles 10" or "Items 10".
