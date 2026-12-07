@@ -8,16 +8,16 @@ Header
 - date: the purchase date exactly as printed, with its separators; do not reorder or reformat it.
 
 lines: one entry for every purchased item, top to bottom, with its text exactly as printed.
+- The lines end at the first SOUS-TOTAL / Subtotal / TOTAL row. Nothing printed from that row on is a line: not the totals, taxes, payment,
+  card, points or footer rows.
+- Above that row, skip department headings (often a number and a name, such as "21-NAME") and points rows ("Pts", "Offres en magasin").
 - List a line once for every time it is printed, even when it is identical to the line before. Never merge or drop repeats.
 - A printed item code (a long number before or after the name, or a number in parentheses) is part of the text. It is never the quantity.
+- An item may print its name on two rows (for example in two languages), then a detail row. All of that is ONE line.
+  A detail row such as "3 @ $2.00" (count at unit price) or "2.25 lb @ $0.98/lb" (weight at price per unit) never starts a new line:
+  quantity is its count or weight (2.25, not 1), and price is the amount printed at the right for the item, not the unit price.
 - quantity: the count or the weight sold; 1 when nothing else is printed.
-- price: the amount charged for the line, printed at the right of the item (or of its detail line).
-- A detail line under an item, such as "3 @ $2.00" (count at unit price) or "1.234 kg @ $3.00/kg" (weight at price per unit), belongs to the item above it.
-  It is not a new line: set that item's quantity to the count or the weight, and its price to the total amount printed for it, not the unit price.
-- SOUS-TOTAL, TOTAL, tax rows (TAXE, TPS, TVQ) and payment rows are never lines; they go in subtotal, total and taxes, or are skipped.
-- Never make a line from (they are not purchases, even when they have a number beside them): department or section headings (often a number and a name, such as "21-NAME"), subtotal, total,
-  item-count and payment rows, change, loyalty points ("Pts", "points"), and card, member, reference, authorization,
-  terminal or tax-registration numbers. None of these numbers is an amount.
+- price: the amount charged for the line, printed at the right of the item or of its detail row.
 
 adjustment: null for almost every line. Set it only when the receipt prints a separate rebate, discount, coupon or member-price line
 directly under that item, and that line is a money amount saved on that item.
@@ -31,5 +31,5 @@ directly under that item, and that line is a money amount saved on that item.
 Totals
 - subtotal: the "SOUS-TOTAL" / "Subtotal" amount. total: the amount charged, "TOTAL" / "Total".
 - taxes: one entry for each tax line actually printed with an amount ("Taxe", "TPS", "TVQ", "TVH", "GST", "HST", "QST"), with its name and amount.
-  When no tax line is printed, leave taxes empty. Do not add a tax that is not printed.
+  A tax line printed with 0,00 is still a printed tax line: keep it with amount 0. When no tax line is printed, leave taxes empty. Do not add a tax that is not printed.
 - itemCount: the number of articles printed on the receipt, such as "Nombre d'articles 10" or "Items 10".
