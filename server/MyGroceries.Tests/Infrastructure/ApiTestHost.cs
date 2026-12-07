@@ -72,6 +72,8 @@ public sealed class ApiTestHost : IDisposable
             // Every test client is one client to the account rate limit (no forwarded IP): lift it, unless a test
             // sets AccountRateLimit:PermitLimit to try it.
             b.UseSetting("AccountRateLimit:PermitLimit", "100000");
+            // No email unless a test asks for it (SmtpSettings): a developer's user secrets may hold a real relay.
+            b.UseSetting("Email:Smtp:Host", "");
             foreach (var (key, value) in settings ?? new Dictionary<string, string?>())
                 b.UseSetting(key, value);
             b.ConfigureTestServices(services =>

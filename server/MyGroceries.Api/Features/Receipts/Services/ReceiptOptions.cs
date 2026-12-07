@@ -32,11 +32,19 @@ public sealed class OllamaOptions
     /// </summary>
     public int ContextLength { get; set; } = 16384;
 
-    /// <summary>Throws, naming the setting, when a configured Ollama has a context length that is not positive.</summary>
+    /// <summary>
+    /// The most tokens the model may write in one answer, sent as <c>num_predict</c> with every read. A model that
+    /// loops would otherwise write until the read timeout; this stops it early. A real receipt is far shorter.
+    /// </summary>
+    public int AnswerLength { get; set; } = 4096;
+
+    /// <summary>Throws, naming the setting, when a configured Ollama has a context or answer length that is not positive.</summary>
     public void EnsureValid()
     {
         if (ContextLength <= 0)
             throw new InvalidOperationException($"Ollama:ContextLength must be a positive number of tokens, such as 16384 (now {ContextLength}).");
+        if (AnswerLength <= 0)
+            throw new InvalidOperationException($"Ollama:AnswerLength must be a positive number of tokens, such as 4096 (now {AnswerLength}).");
     }
 
     public bool IsConfigured => !string.IsNullOrWhiteSpace(Url);

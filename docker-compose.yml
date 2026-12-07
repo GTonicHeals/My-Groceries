@@ -27,6 +27,7 @@ services:
       Ollama__Url: http://ollama:11434
       # Ollama__Model: qwen2.5vl:7b
       # Ollama__ContextLength: 16384
+      # Ollama__AnswerLength: 4096
       # Receipts__DailyLimit: "20"
     volumes:
       - mygroceries-data:/app/App_Data

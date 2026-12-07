@@ -7,6 +7,10 @@ import { pwaOptions } from "./pwa.config.ts";
 // `dotnet run --project server/MyGroceries.Api --launch-profile https`
 const backend = "https://localhost:7290";
 
+// The browser talks plain http to Vite, Vite talks https to the server: xfwd sends X-Forwarded-Proto: http (and
+// the client's address), so the server builds redirects and links on http://localhost:5173, not https.
+const toBackend = { target: backend, secure: false, changeOrigin: false, xfwd: true };
+
 export default defineConfig({
   plugins: [react(), VitePWA(pwaOptions)],
   build: {
@@ -15,10 +19,10 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      "/api": { target: backend, secure: false, changeOrigin: false },
-      "/Account": { target: backend, secure: false, changeOrigin: false },
-      "/account.css": { target: backend, secure: false, changeOrigin: false },
-      "/passkeys.js": { target: backend, secure: false, changeOrigin: false },
+      "/api": toBackend,
+      "/Account": toBackend,
+      "/account.css": toBackend,
+      "/passkeys.js": toBackend,
     },
   },
   test: {

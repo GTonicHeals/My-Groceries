@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "properties": {
+    "store": {
+      "type": "object",
+      "properties": { "name": { "type": ["string", "null"] }, "address": { "type": ["string", "null"] } },
+      "required": ["name", "address"]
+    },
+    "date": { "type": ["string", "null"] },
+    "lines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "text": { "type": "string" },
+          "quantity": { "type": ["number", "null"] },
+          "price": { "type": ["number", "null"] },
+          "adjustment": {
+            "type": ["object", "null"],
+            "properties": {
+              "kind": { "type": "string", "enum": ["discount", "memberPrice"] },
+              "text": { "type": ["string", "null"] },
+              "amount": { "type": "number", "description": "the saving printed on the line, negative for money off; do not decide whether it was already taken off" }
+            },
+            "required": ["kind", "text", "amount"]
+          }
+        },
+        "required": ["text", "quantity", "price", "adjustment"]
+      }
+    },
+    "subtotal": { "type": ["number", "null"] },
+    "taxes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": { "name": { "type": "string" }, "amount": { "type": "number" } },
+        "required": ["name", "amount"]
+      }
+    },
+    "total": { "type": ["number", "null"] },
+    "itemCount": {
+      "type": ["integer", "null"],
+      "description": "the number of articles printed on the receipt, such as 'Nombre d'articles 10', or null"
+    }
+  },
+  "required": ["store", "date", "lines", "subtotal", "taxes", "total", "itemCount"]
+}

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using MyGroceries.Features.Receipts.Domain;
 using MyGroceries.Features.Receipts.Services;
+using MyGroceries.Tests.Infrastructure;
 
 namespace MyGroceries.Tests.Receipts;
 
@@ -13,7 +14,7 @@ namespace MyGroceries.Tests.Receipts;
 /// The Ollama receipt reader at its HTTP boundary: the real reader over a stub message handler that records the
 /// request and returns a scripted Ollama /api/chat response. These cover the contract with Ollama, not the prompt.
 /// </summary>
-public sealed class OllamaReceiptReaderTests
+public sealed partial class OllamaReceiptReaderTests
 {
     private const string FullReceiptJson = """
         {
@@ -30,15 +31,18 @@ public sealed class OllamaReceiptReaderTests
         }
         """;
 
+    private static readonly FixedTimeProvider Today = new(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero));
+
     private static string Answer(string content, string? doneReason = "stop") =>
         JsonSerializer.Serialize(new { message = new { role = "assistant", content }, done = true, done_reason = doneReason });
 
     private static async Task<(ReceiptReading Reading, JsonElement Request)> ReadAsync(
-        string ollamaResponse, OllamaOptions? options = null, HttpStatusCode status = HttpStatusCode.OK)
+        string ollamaResponse, OllamaOptions? options = null, HttpStatusCode status = HttpStatusCode.OK, TimeProvider? clock = null)
     {
         var handler = new StubOllama(ollamaResponse, status);
         using var http = new HttpClient(handler) { BaseAddress = new Uri("http://ollama.test:11434") };
-        var reader = new OllamaReceiptReader(http, Options.Create(options ?? new OllamaOptions()), NullLogger<OllamaReceiptReader>.Instance);
+        var reader = new OllamaReceiptReader(
+            http, Options.Create(options ?? new OllamaOptions()), clock ?? Today, NullLogger<OllamaReceiptReader>.Instance);
 
         var reading = await reader.ReadAsync(new ReceiptPhoto([1, 2, 3], ReceiptPhotoType.Jpeg), CancellationToken.None);
 
@@ -59,6 +63,22 @@ public sealed class OllamaReceiptReaderTests
         var (_, request) = await ReadAsync(Answer(FullReceiptJson), new OllamaOptions { ContextLength = 8192 });
 
         request.GetProperty("options").GetProperty("num_ctx").GetInt32().Should().Be(8192);
+    }
+
+    [Fact]
+    public async Task Every_chat_request_caps_the_answer_at_4096_tokens_by_default()
+    {
+        var (_, request) = await ReadAsync(Answer(FullReceiptJson));
+
+        request.GetProperty("options").GetProperty("num_predict").GetInt32().Should().Be(4096);
+    }
+
+    [Fact]
+    public async Task The_answer_length_setting_is_what_is_sent()
+    {
+        var (_, request) = await ReadAsync(Answer(FullReceiptJson), new OllamaOptions { AnswerLength = 2048 });
+
+        request.GetProperty("options").GetProperty("num_predict").GetInt32().Should().Be(2048);
     }
 
     [Fact]
@@ -86,6 +106,33 @@ public sealed class OllamaReceiptReaderTests
         receipt.Subtotal.Should().Be(6.00m);
         receipt.Taxes.Should().Equal(new ReceiptTax("GST", 0.30m));
         receipt.Total.Should().Be(6.30m);
+    }
+
+    // Today is 2026-12-06 (see Today).
+    [Theory]
+    [InlineData("26/11/10", "2026-11-10")]
+    [InlineData("26/11/07", "2026-11-07")]
+    [InlineData("26/11/17", "2026-11-17")]
+    [InlineData("11/7/2026", "2026-11-07")]
+    [InlineData("11/17/2026", "2026-11-17")]
+    [InlineData("2026/11/11", "2026-11-11")]
+    [InlineData("2026-11-11", "2026-11-11")]
+    [InlineData("2026.11.11", "2026-11-11")]
+    [InlineData("2026-11-11 14:32", "2026-11-11")]
+    [InlineData("12/11/2026", "2026-11-12")]
+    [InlineData("2026-12-07", null)]
+    [InlineData("２０２６-11-11", null)]
+    [InlineData("garbage", null)]
+    [InlineData("99/99/99", null)]
+    [InlineData(null, null)]
+    public async Task The_printed_date_is_read_as_a_date_on_or_before_today(string? printed, string? expected)
+    {
+        var date = printed is null ? "null" : JsonSerializer.Serialize(printed);
+
+        var (reading, _) = await ReadAsync(Answer(FullReceiptJson.Replace("\"2026-11-30\"", date)));
+
+        reading.Failure.Should().BeNull();
+        reading.Receipt!.Date.Should().Be(expected is null ? null : DateOnly.Parse(expected));
     }
 
     [Fact]
@@ -137,7 +184,8 @@ public sealed class OllamaReceiptReaderTests
 
         reading.Receipt.Should().BeNull();
         reading.Failure.Should().Be(ReceiptReadFailure.ReaderUnavailable);
-        reading.Reason.Should().Contain("cut off").And.Contain("Ollama:ContextLength").And.NotContain("Corner Market");
+        reading.Reason.Should().Contain("cut off").And.Contain("Ollama:ContextLength").And.Contain("Ollama:AnswerLength")
+            .And.Contain("16384").And.Contain("4096").And.NotContain("Corner Market");
     }
 
     [Fact]

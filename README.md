@@ -79,8 +79,11 @@ remove the `deploy` section of the `ollama` service (reading is then much slower
 | `Ollama__Url` | none (the compose file sets `http://ollama:11434`) | Where Ollama is. **Setting it turns receipt reading on.** |
 | `Ollama__Model` | `qwen2.5vl:7b` | The vision model that reads receipts. Pull it first. |
 | `Ollama__ContextLength` | `16384` | The model's context length in tokens, sent as `num_ctx` on every read. Ollama's own default (4096) is filled by a full-size phone photo and cuts the answer off, so the read fails. Raise it if a read says its answer was cut off. |
+| `Ollama__AnswerLength` | `4096` | The most tokens the model may write in one answer, sent as `num_predict` on every read. It stops a model that loops from writing until the read timeout; a real receipt is far shorter. Raise it only if a long receipt is cut off. |
 | `Receipts__DailyLimit` | `20` | Receipts each account may upload per day (UTC). Reading is the costliest thing a stranger could ask for on a public instance. |
 | `Receipts__ReadTimeout` | `00:03:00` | How long one read may take before the receipt is marked as not read (the user can try again). |
+
+To try a different model, prompt or setting against your own receipt photos, see [tools/receipt-eval](tools/receipt-eval/README.md).
 
 ### Settings
 
@@ -156,6 +159,9 @@ npm ci
 dotnet run --project server/MyGroceries.Api --launch-profile https   # server on https://localhost:7290
 npm run dev                                                          # client; proxies /api and /Account to it
 ```
+
+Open the app at `http://localhost:5173`. In Visual Studio, open `server/MyGroceries.slnx`, start `MyGroceries.Api`
+with the `https` profile, and it starts `npm run dev` too (unless it is already running) and opens the browser there.
 
 | Command | What it does |
 | --- | --- |

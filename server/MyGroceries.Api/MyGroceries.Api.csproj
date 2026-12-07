@@ -1,10 +1,19 @@
-<Project Sdk="Microsoft.NET.Sdk.Web">
+﻿<Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>MyGroceries</RootNamespace>
+    <UserSecretsId>18453fc4-0dda-42c0-960a-e1ce0c004c03</UserSecretsId>
+  </PropertyGroup>
+
+  <!-- F5 on the "https" launch profile (the one that loads Microsoft.AspNetCore.SpaProxy) also starts the Vite dev server at the repo
+       root, unless it is already running, and sends the browser there. Nothing else loads it. -->
+  <PropertyGroup>
+    <SpaRoot>../../</SpaRoot>
+    <SpaProxyServerUrl>http://localhost:5173</SpaProxyServerUrl>
+    <SpaProxyLaunchCommand>npm run dev</SpaProxyLaunchCommand>
   </PropertyGroup>
 
   <ItemGroup>
@@ -14,8 +23,14 @@
   </ItemGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Features/Receipts/Services/ReceiptReadingInstructions.txt" LogicalName="MyGroceries.Features.Receipts.Services.ReceiptReadingInstructions.txt" />
+    <EmbeddedResource Include="Features/Receipts/Services/ReceiptReadingSchema.json" LogicalName="MyGroceries.Features.Receipts.Services.ReceiptReadingSchema.json" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="MailKit" Version="4.18.2" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.9" />
+    <PackageReference Include="Microsoft.AspNetCore.SpaProxy" Version="10.0.9" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.9" />
     <!-- Direct override of EF's transitive SQLitePCLRaw 2.1.11 (GHSA-2m69-gcr7-jv3q / CVE-2025-6965,
          fixed in native SQLite 3.50.2+; no patched 2.x exists). Bump/remove when EF Core catches up. -->
