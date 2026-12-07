@@ -9,17 +9,27 @@ Header
 
 lines: one entry for every purchased item, top to bottom, with its text exactly as printed.
 - List a line once for every time it is printed, even when it is identical to the line before. Never merge or drop repeats.
-- quantity: a weight such as 1.234 for items sold by weight, otherwise the count; 1 when not printed.
-- price: the price printed for the line.
-- Skip anything that is not a purchase: section headings ("EPICERIE", "PRODUITS LAITIERS"), loyalty points ("POINTS OBTENUS"),
-  payment method and amount tendered, card or member numbers, change, and the item count line.
+- A printed item code (a long number before or after the name, or a number in parentheses) is part of the text. It is never the quantity.
+- quantity: the count or the weight sold; 1 when nothing else is printed.
+- price: the amount charged for the line, printed at the right of the item (or of its detail line).
+- A detail line under an item, such as "3 @ $2.00" (count at unit price) or "1.234 kg @ $3.00/kg" (weight at price per unit), belongs to the item above it.
+  It is not a new line: set that item's quantity to the count or the weight, and its price to the total amount printed for it, not the unit price.
+- SOUS-TOTAL, TOTAL, tax rows (TAXE, TPS, TVQ) and payment rows are never lines; they go in subtotal, total and taxes, or are skipped.
+- Never make a line from (they are not purchases, even when they have a number beside them): department or section headings (often a number and a name, such as "21-NAME"), subtotal, total,
+  item-count and payment rows, change, loyalty points ("Pts", "points"), and card, member, reference, authorization,
+  terminal or tax-registration numbers. None of these numbers is an amount.
 
-adjustment: a rebate, discount, coupon or member-price line ("RABAIS SUR LE PRIX COURANT", "COUPON", "PRIX MEMBRE").
-- Attach it to the line printed directly above it (the item it follows), never to the item below, and never list it as a line of its own.
-- kind is "discount" or "memberPrice"; text is the line as printed; amount is the saving printed, negative for money off.
+adjustment: null for almost every line. Set it only when the receipt prints a separate rebate, discount, coupon or member-price line
+directly under that item, and that line is a money amount saved on that item.
+- Most items have nothing under them, so most adjustments are null. A line that shows "0.00", a tax, or a points amount is never an adjustment.
+- Points ("Pts", "points", "PC Optimum", "Offres en magasin") are never an adjustment, whatever the number beside them.
+- Attach it to the line printed directly above it, never to the item below, and never list it as a line of its own.
+- kind is "discount" or "memberPrice"; text is the adjustment line as printed; amount is the saving printed, negative for money off.
   Do not work out whether the line's price already has it taken off.
+- Taxes are never adjustments.
 
 Totals
-- subtotal: the "SOUS-TOTAL" / "Subtotal" amount. total: the final amount due, "TOTAL" / "Total".
-- taxes: one entry per tax line ("Taxe", "TPS", "TVQ", "TVH", "GST", "HST", "QST") with its name and amount.
+- subtotal: the "SOUS-TOTAL" / "Subtotal" amount. total: the amount charged, "TOTAL" / "Total".
+- taxes: one entry for each tax line actually printed with an amount ("Taxe", "TPS", "TVQ", "TVH", "GST", "HST", "QST"), with its name and amount.
+  When no tax line is printed, leave taxes empty. Do not add a tax that is not printed.
 - itemCount: the number of articles printed on the receipt, such as "Nombre d'articles 10" or "Items 10".
