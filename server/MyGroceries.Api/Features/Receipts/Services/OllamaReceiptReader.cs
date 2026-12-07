@@ -26,7 +26,8 @@ public sealed partial class OllamaReceiptReader(HttpClient http, IOptions<Ollama
         using var stream = typeof(OllamaReceiptReader).Assembly.GetManifestResourceStream($"MyGroceries.Features.Receipts.Services.{name}")
             ?? throw new InvalidOperationException($"Embedded resource {name} is missing.");
         using var reader = new StreamReader(stream);
-        return reader.ReadToEnd().TrimEnd();
+        // LF whatever the checkout's line endings, so the app sends the same bytes as tools/receipt-eval.
+        return reader.ReadToEnd().ReplaceLineEndings("\n").TrimEnd();
     }
 
     private static readonly JsonSerializerOptions ContentJson = new(JsonSerializerDefaults.Web)
@@ -114,12 +115,12 @@ public sealed partial class OllamaReceiptReader(HttpClient http, IOptions<Ollama
             new ReceiptStoreHeader(Clean(read.Store?.Name), Clean(read.Store?.Address)), date, lines, read.Subtotal, taxes, read.Total, WholeCount(read.ItemCount));
     }
 
-    [GeneratedRegex(@"^(\d{1,4})[/.-](\d{1,2})[/.-](\d{1,4})(?!\d)")]
+    [GeneratedRegex(@"^([0-9]{1,4})[/.-]([0-9]{1,2})[/.-]([0-9]{1,4})(?![0-9])")]
     private static partial Regex PrintedDate();
 
     /// <summary>
     /// The purchase date as the model copied it from the receipt: three numbers split by <c>/</c>, <c>-</c> or <c>.</c> (text after them, such as a time, is ignored).
-    /// A four-digit year leads (Y/M/D) or trails (M/D/Y, else D/M/Y); with a two-digit year the order is ambiguous, so of
+    /// A four-digit year leads (Y/M/D) or trails (M/D/Y, else D/M/Y when M/D is not a real date on or before today); with a two-digit year the order is ambiguous, so of
     /// YY/MM/DD, DD/MM/YY and MM/DD/YY the latest real date not after today wins. A date in the future, or none that reads, is null.
     /// </summary>
     private static DateOnly? ParsePrintedDate(string? printed, DateOnly today)
@@ -135,7 +136,7 @@ public sealed partial class OllamaReceiptReader(HttpClient http, IOptions<Ollama
             : [];
 
         return a.Length == 4 || c.Length == 4
-            ? candidates.FirstOrDefault(d => d is not null) is { } first && first <= today ? first : null
+            ? candidates.FirstOrDefault(d => d is not null && d <= today)
             : candidates.Where(d => d is not null && d <= today).Max();
     }
 
