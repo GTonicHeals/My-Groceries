@@ -11,8 +11,11 @@ internal static partial class ReceiptPlausibility
 {
     private const decimal MaxQuantity = 100m;
 
-    [GeneratedRegex(@"\b(?:TPS|T\.P\.S|TVQ|T\.V\.Q|GST|QST|HST|TVH|TAXE|TAX)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\b(?:TPS|T\.P\.S|TVQ|T\.V\.Q|GST|QST|HST|TVH|TAXES|TAXE|TAX)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TaxName();
+
+    [GeneratedRegex(@"\b(?:PTS|POINTS|OPTIMUM)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex PointsName();
 
     /// <summary>Trimmed text, or null when it is blank or the model wrote the word "null" for a missing value.</summary>
     public static string? Text(string? text) =>
@@ -22,23 +25,23 @@ internal static partial class ReceiptPlausibility
     public static decimal? Quantity(decimal? quantity) =>
         quantity is > 0 and <= MaxQuantity ? quantity : null;
 
-    /// <summary>The adjustment, or null when it is as large as its line's price (when read) or its text names a tax.</summary>
+    /// <summary>The adjustment, or null when it is as large as its line's price (when read) or its text names a tax or loyalty points.</summary>
     public static ReceiptAdjustment? Adjustment(ReceiptAdjustment? adjustment, decimal? linePrice)
     {
         if (adjustment is null) return null;
         if (linePrice is { } price && Math.Abs(adjustment.Amount) >= price) return null;
-        if (adjustment.Text is { } text && TaxName().IsMatch(text)) return null;
+        if (adjustment.Text is { } text && (TaxName().IsMatch(text) || PointsName().IsMatch(text))) return null;
         return adjustment;
     }
 
     /// <summary>
-    /// The lines, minus (when there is more than one and a total or subtotal was read) any priced like the subtotal or the total,
+    /// The lines, minus (when more than one has a non-zero price and a total or subtotal was read) any priced like the subtotal or the total,
     /// or above the total (the subtotal when there is no total): those are the receipt's own totals, or points, read as items.
     /// </summary>
     public static List<ReceiptLine> Lines(List<ReceiptLine> lines, decimal? subtotal, decimal? total)
     {
         var ceiling = total ?? subtotal;
-        if (lines.Count < 2 || ceiling is null) return lines;
+        if (lines.Count(l => l.Price is { } p && p != 0m) < 2 || ceiling is null) return lines;
         return lines.Where(l => l.Price is not { } p || (p != subtotal && p != total && p <= ceiling)).ToList();
     }
 

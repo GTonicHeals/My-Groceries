@@ -159,9 +159,58 @@ public sealed partial class OllamaReceiptReaderTests
     }
 
     [Theory]
-    [InlineData("8955887888888888", 12.00)]
-    [InlineData("-0.50", 12.00)]
-    public async Task A_tax_that_is_negative_or_larger_than_the_total_is_dropped(string amount, decimal total)
+    [InlineData("PC Optimum points")]
+    [InlineData("bonus pts")]
+    [InlineData("OPTIMUM")]
+    public async Task An_adjustment_naming_points_is_dropped(string text)
+    {
+        var receipt = await ReadReceiptAsync($$"""
+            { "lines": [ { "text": "CEREAL", "quantity": 1, "price": 4.97,
+                "adjustment": { "kind": "discount", "text": "{{text}}", "amount": -0.99 } } ], "total": 4.97 }
+            """);
+
+        receipt.Lines.Single().Adjustment.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_adjustment_naming_taxes_is_dropped()
+    {
+        var receipt = await ReadReceiptAsync("""
+            { "lines": [ { "text": "CEREAL", "quantity": 1, "price": 4.97,
+                "adjustment": { "kind": "discount", "text": "TAXES", "amount": -0.50 } } ], "total": 4.97 }
+            """);
+
+        receipt.Lines.Single().Adjustment.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task An_adjustment_whose_text_only_contains_a_points_word_inside_another_word_is_kept()
+    {
+        var receipt = await ReadReceiptAsync("""
+            { "lines": [ { "text": "CEREAL", "quantity": 1, "price": 4.97,
+                "adjustment": { "kind": "discount", "text": "SPOINTS OFF", "amount": -0.50 } } ], "total": 4.47 }
+            """);
+
+        receipt.Lines.Single().Adjustment.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task A_lone_priced_line_is_kept_next_to_a_zero_priced_line()
+    {
+        var receipt = await ReadReceiptAsync("""
+            { "lines": [
+                { "text": "GAS", "quantity": 1, "price": 40.00, "adjustment": null },
+                { "text": "NOTE", "quantity": 1, "price": 0.00, "adjustment": null } ],
+              "subtotal": 40.00, "total": 40.00 }
+            """);
+
+        receipt.Lines.Select(l => l.Text).Should().Equal("GAS", "NOTE");
+    }
+
+    [Theory]
+    [InlineData("8955887888888888", "12.00")]
+    [InlineData("-0.50", "12.00")]
+    public async Task A_tax_that_is_negative_or_larger_than_the_total_is_dropped(string amount, string total)
     {
         var receipt = await ReadReceiptAsync($$"""
             { "lines": [ { "text": "MILK", "quantity": 1, "price": 12.00, "adjustment": null } ],
